@@ -254,6 +254,8 @@ CK_DLL_MFUN(pbr_material_set_metallic);
 
 CK_DLL_MFUN(pbr_material_get_roughness);
 CK_DLL_MFUN(pbr_material_set_roughness);
+CK_DLL_MFUN(pbr_material_get_ior);
+CK_DLL_MFUN(pbr_material_set_ior);
 
 CK_DLL_MFUN(pbr_material_get_normal_factor);
 CK_DLL_MFUN(pbr_material_set_normal_factor);
@@ -1281,6 +1283,13 @@ void ulib_material_query(Chuck_DL_Query* QUERY)
         ARG("float", "roughness");
         DOC_FUNC("Set the roughness factor of the material.");
 
+        MFUN(pbr_material_get_ior, "float", "ior");
+        DOC_FUNC("Get the dielectric index of refraction. Defaults to 1.5.");
+
+        MFUN(pbr_material_set_ior, "int", "ior");
+        ARG("float", "index");
+        DOC_FUNC("Set the dielectric index of refraction. Returns 1 on success.");
+
         MFUN(pbr_material_get_normal_factor, "float", "normalFactor");
         DOC_FUNC(
           "Get the normal factor of the material. Scales effect of normal map. Default "
@@ -2263,6 +2272,7 @@ static void ulib_material_init_uniforms_and_pso(SG_Material* material)
                 SG_Material::uniformFloat(material, 9, 0.5f);            // roughness
                 SG_Material::uniformFloat(material, 10, 1.0f); // normal factor
                 SG_Material::uniformFloat(material, 11, 1.0f); // ao factor
+                SG_Material::uniformFloat(material, 12, 1.5f); // dielectric IOR
 
                 ulib_material_cq_update_all_uniforms(material);
             }
@@ -2904,6 +2914,23 @@ CK_DLL_MFUN(pbr_material_set_roughness)
 
     SG_Material::uniformFloat(material, 9, (f32)roughness);
     CQ_PushCommand_MaterialSetUniform(material, 9);
+}
+
+CK_DLL_MFUN(pbr_material_get_ior)
+{
+    RETURN->v_float = GET_MATERIAL(SELF)->uniforms[12].as.f;
+}
+
+CK_DLL_MFUN(pbr_material_set_ior)
+{
+    const t_CKFLOAT index = GET_NEXT_FLOAT(ARGS);
+    RETURN->v_int = 0;
+    if (!(index >= 1.0 && index <= 65504.0)) return;
+
+    SG_Material* material = GET_MATERIAL(SELF);
+    SG_Material::uniformFloat(material, 12, (f32)index);
+    CQ_PushCommand_MaterialSetUniform(material, 12);
+    RETURN->v_int = 1;
 }
 
 CK_DLL_MFUN(pbr_material_get_normal_factor)

@@ -1032,6 +1032,7 @@ static const char* pbr_shader_string = R"glsl(
     @group(1) @binding(9) var<uniform> u_roughness: f32;
     @group(1) @binding(10) var<uniform> u_normal_factor: f32;
     @group(1) @binding(11) var<uniform> u_aoFactor: f32;
+    @group(1) @binding(12) var<uniform> u_ior: f32;
 
     fn srgbToLinear(srgb_in : vec3f) -> vec3f {
         return pow(srgb_in.rgb,vec3f(2.2));
@@ -1040,7 +1041,6 @@ static const char* pbr_shader_string = R"glsl(
     #include NORMAL_MAPPING_FUNCTIONS
 
     const PI = 3.1415926535897932384626433832795;
-    const reflectivity = 0.04;  // heuristic, assume F0 of 0.04 for all dielectrics
 
     // Normal Distribution function ----------------------------------------------
     fn D_GGX(dotNH : f32, roughness : f32) -> f32 {
@@ -1088,7 +1088,8 @@ static const char* pbr_shader_string = R"glsl(
         let metallic : f32 = metallic_roughness.b * u_metallic;
         let roughness : f32 = metallic_roughness.g * u_roughness;
 
-        var F0 : vec3f = vec3f(reflectivity);
+        let reflection = (u_ior - 1.0) / (u_ior + 1.0);
+        var F0 : vec3f = vec3f(reflection * reflection);
         F0 = mix(F0, albedo.rgb, metallic); // reflectivity for metals
 
         var Lo : vec3f = vec3(0.0);
