@@ -311,7 +311,7 @@ class SRWebcamVideoStreamMF : public IMFSourceReaderCallback
             CoTaskMemFree(ppDevices);
             return false;
         }
-        _id = min((int)count - 1, id);
+        _id = (std::min)((int)count - 1, id);
         // Release all the others.
         for (int i = 0; i < (int)count; ++i) {
             if (i == _id || !ppDevices[i]) {
@@ -444,7 +444,7 @@ class SRWebcamVideoStreamMF : public IMFSourceReaderCallback
         MFSetAttributeSize(typeOut, MF_MT_FRAME_SIZE, bestFormat.width,
                            bestFormat.height);
         MFSetAttributeRatio(typeOut, MF_MT_FRAME_RATE,
-                            min(framerate, (int)bestFormat.framerate), 1);
+                            (std::min)(framerate, (int)bestFormat.framerate), 1);
         typeOut->SetUINT32(MF_MT_FIXED_SIZE_SAMPLES, 1);
         typeOut->SetUINT32(MF_MT_SAMPLE_SIZE, 3 * bestFormat.width * bestFormat.height);
         typeOut->SetUINT32(MF_MT_DEFAULT_STRIDE, 3 * bestFormat.width);

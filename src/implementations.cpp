@@ -42,6 +42,13 @@
 #define NANOTIME_IMPLEMENTATION
 #include <nanotime/nanotime.h>
 
+#if defined(__MINGW32__) && defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
+#endif
 #include <tinyfiledialogs/tinyfiledialogs.c>
+#if defined(__MINGW32__) && defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 #include <tinycthread/tinycthread.c>
