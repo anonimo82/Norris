@@ -407,6 +407,7 @@ typedef struct { SAMPLE re ; SAMPLE im ; } t_CKCOMPLEX_SAMPLE;
 #if defined(_MSC_VER) && _MSC_VER < 1900
   #define snprintf(buf,len, format,...) _snprintf_s(buf, len,len, format, __VA_ARGS__)
 #endif
+#if defined(_MSC_VER)
 #pragma warning (disable : 4996)  // stdio deprecation
 #pragma warning (disable : 4786)  // stl debug info
 #pragma warning (disable : 4312)  // type casts from void*
@@ -414,6 +415,7 @@ typedef struct { SAMPLE re ; SAMPLE im ; } t_CKCOMPLEX_SAMPLE;
 #pragma warning (disable : 4244)  // truncation
 #pragma warning (disable : 4068)  // unknown pragma
 #pragma warning (disable : 4018)  // signed/unsigned mismatch
+#endif
 #endif // #ifdef __PLATFORM_WINDOWS__
 
 #ifdef __CHIP_MODE__
@@ -1362,7 +1364,7 @@ class CBufferSimple;
 
 // calling convention of functions provided by chuck to the dll
 #if defined(__PLATFORM_WINDOWS__)
-  #define CK_DLL_CALL    _cdecl
+  #define CK_DLL_CALL    __cdecl
 #else
   #define CK_DLL_CALL
 #endif

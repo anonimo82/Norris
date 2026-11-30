@@ -289,6 +289,16 @@ FetchContent_Declare(
   GIT_TAG        wgpu-static-22.1.0.5
 )
 FetchContent_MakeAvailable(webgpu)
+set(CHUGL_WEBGPU_LIBRARY "" CACHE FILEPATH "Path to a toolchain-compatible wgpu-native static library")
+if(CHUGL_WEBGPU_LIBRARY)
+    if(NOT EXISTS "${CHUGL_WEBGPU_LIBRARY}")
+        message(FATAL_ERROR "wgpu-native library not found: ${CHUGL_WEBGPU_LIBRARY}")
+    endif()
+    set_target_properties(webgpu PROPERTIES
+        IMPORTED_LOCATION "${CHUGL_WEBGPU_LIBRARY}"
+        IMPORTED_IMPLIB "${CHUGL_WEBGPU_LIBRARY}"
+    )
+endif()
 
 FetchContent_Declare(
   box2d
