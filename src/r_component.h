@@ -374,6 +374,17 @@ struct R_Texture : public R_Component {
                             const char* back_face_path, const char* front_face_path,
                             bool flip_y);
 
+    static u32 readbackRowBytes(const R_Texture* tex)
+    {
+        return tex->desc.width * G_bytesPerTexel(tex->desc.format);
+    }
+
+    static u32 readbackRowStride(const R_Texture* tex)
+    {
+        constexpr u32 alignment = 256;
+        return (readbackRowBytes(tex) + alignment - 1) & ~(alignment - 1);
+    }
+
     // creates and returns the mapped GPU buffer for holding the readback texture data
     static WGPUBuffer read(GraphicsContext* gctx, R_Texture* tex)
     {
@@ -385,7 +396,7 @@ struct R_Texture : public R_Component {
         WGPUBufferDescriptor bufferDesc = {};
         bufferDesc.label                = label;
         bufferDesc.usage         = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
-        bufferDesc.size          = NEXT_MULT4(R_Texture::sizeBytes(tex));
+        bufferDesc.size          = static_cast<u64>(readbackRowStride(tex)) * tex->desc.height;
         WGPUBuffer mapped_buffer = wgpuDeviceCreateBuffer(gctx->device, &bufferDesc);
 
         { // gpu command
@@ -402,8 +413,7 @@ struct R_Texture : public R_Component {
             // for now just copying the entire texture
             WGPUImageCopyBuffer copy_buffer = {};
             copy_buffer.buffer              = mapped_buffer;
-            copy_buffer.layout.bytesPerRow
-              = tex->desc.width * G_bytesPerTexel(tex->desc.format);
+            copy_buffer.layout.bytesPerRow = readbackRowStride(tex);
             copy_buffer.layout.rowsPerImage = tex->desc.height;
             WGPUExtent3D copy_size // size in texels
               = { (u32)tex->desc.width, (u32)tex->desc.height, 1 };
@@ -1478,7 +1488,12 @@ struct G_Cache {
               = (key.color_target_format != WGPUTextureFormat_Undefined);
             if (has_color_target) {
                 colorTargetState.format    = key.color_target_format;
-                colorTargetState.blend     = &blend_state;
+                // Float32 data targets require the optional Float32Blendable
+                // capability to blend. Write their values directly.
+                if (key.color_target_format != WGPUTextureFormat_R32Float &&
+                    key.color_target_format != WGPUTextureFormat_RG32Float &&
+                    key.color_target_format != WGPUTextureFormat_RGBA32Float)
+                    colorTargetState.blend = &blend_state;
                 colorTargetState.writeMask = WGPUColorWriteMask_All;
 
                 fragmentState.module      = shader->fragment_shader_module;
