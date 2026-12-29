@@ -10,6 +10,7 @@
 @import "KeyframeIO";
 @import "ModelIO";
 @import "VideoIO";
+@import "MediaGeometry";
 
 public class MediaArchive extends MediaJSON {
     // The local scratch owner keeps temporary files alive through load().
@@ -25,14 +26,37 @@ public class MediaArchive extends MediaJSON {
         if (value == null || kind(id) != "") return 0;
         MediaJSON owner;
         owner.scratchPath("png") => string file;
-        return file != "" && value.save(file) && embedFile(id, "RasterImage", file);
+        if (file == "") return 0;
+        if (value.red()==1 && value.green()==1 && value.blue()==1 &&
+            value.opacity()==1 && value.brightness()==0)
+            return value.save(file) && embedFile(id, "RasterImage", file);
+        RasterImage raw;
+        if (!raw.copyFrom(value, 0)) return 0;
+        raw.reset();
+        return raw.save(file) && embedControlled(id, "RasterImage", file,
+            [value.red(), value.green(), value.blue(), value.opacity(), value.brightness()]);
     }
 
     fun int restore(string id, string root, RasterImage value) {
         if (value == null || kind(id) != "RasterImage") return 0;
         MediaJSON owner;
         inputPath(id, root, "png", owner) => string file;
-        return file != "" && value.load(file);
+        if (file == "") return 0;
+        if (property(id,"tgp.controls")=="") return value.load(file);
+        if (property(id,"tgp.controls")!="1") return 0;
+        RasterImage staged;
+        if (!staged.load(file)) return 0;
+        realValue(id,"tgp.control.0") => float c0;
+        if (staged.red(c0)!=c0) return 0;
+        realValue(id,"tgp.control.1") => float c1;
+        if (staged.green(c1)!=c1) return 0;
+        realValue(id,"tgp.control.2") => float c2;
+        if (staged.blue(c2)!=c2) return 0;
+        realValue(id,"tgp.control.3") => float c3;
+        if (staged.opacity(c3)!=c3) return 0;
+        realValue(id,"tgp.control.4") => float c4;
+        if (staged.brightness(c4)!=c4) return 0;
+        return value.copyFrom(staged, 1);
     }
 
     // TIFF keeps independent RGBA pages. Store exact millisecond delays separately.
@@ -96,14 +120,25 @@ public class MediaArchive extends MediaJSON {
         if (value == null || kind(id) != "") return 0;
         MediaJSON owner;
         owner.scratchPath("wav") => string file;
-        return file != "" && value.saveBackup(file) && embedFile(id, "AudioBuffer", file);
+        if (file == "" || !value.saveBackup(file)) return 0;
+        if (value.gain()==1 && value.balance()==0) return embedFile(id, "AudioBuffer", file);
+        return embedControlled(id, "AudioBuffer", file, [value.gain(), value.balance()]);
     }
 
     fun int restore(string id, string root, AudioBuffer value) {
         if (value == null || kind(id) != "AudioBuffer") return 0;
         MediaJSON owner;
         inputPath(id, root, "wav", owner) => string file;
-        return file != "" && value.load(file);
+        if (file == "") return 0;
+        if (property(id,"tgp.controls")=="") return value.load(file);
+        if (property(id,"tgp.controls")!="1") return 0;
+        AudioBuffer staged;
+        if (!staged.load(file)) return 0;
+        realValue(id,"tgp.control.0") => float c0;
+        if (staged.gain(c0)!=c0) return 0;
+        realValue(id,"tgp.control.1") => float c1;
+        if (staged.balance(c1)!=c1) return 0;
+        return value.copyFrom(staged);
     }
 
     fun int snapshot(string id, MidiSequence value) {
@@ -240,5 +275,164 @@ public class MediaArchive extends MediaJSON {
             return file != "" && clip.load(file);
         }
         return extract(id, destination) && clip.load(destination);
+    }
+
+    fun int snapshot(string id, TextFolio value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckfolio") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "TextFolio", file);
+    }
+
+    fun int restore(string id, string root, TextFolio value) {
+        if (value == null || kind(id) != "TextFolio") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckfolio", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, TextPage value) {
+        if (value == null || kind(id) != "") return 0;
+        TextFolio folio;
+        TextDocument body;
+        if (!folio.insertPage(0, body, value)) return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckfolio") => string file;
+        return file != "" && folio.saveNative(file) && embedFile(id, "TextPage", file);
+    }
+
+    fun int restore(string id, string root, TextPage value) {
+        if (value == null || kind(id) != "TextPage") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckfolio", owner) => string file;
+        TextFolio folio;
+        TextDocument body;
+        return file != "" && folio.loadNative(file) && folio.pages()==1 && folio.getPage(0, body, value);
+    }
+
+    fun int snapshot(string id, TextPdfOptions value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "TextPdfOptions", file);
+    }
+
+    fun int restore(string id, string root, TextPdfOptions value) {
+        if (value == null || kind(id) != "TextPdfOptions") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, RasterLUT value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "RasterLUT", file);
+    }
+
+    fun int restore(string id, string root, RasterLUT value) {
+        if (value == null || kind(id) != "RasterLUT") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, MediaGeometry value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "MediaGeometry", file);
+    }
+
+    fun int restore(string id, string root, MediaGeometry value) {
+        if (value == null || kind(id) != "MediaGeometry") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, MediaTransform2D value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "MediaTransform2D", file);
+    }
+
+    fun int restore(string id, string root, MediaTransform2D value) {
+        if (value == null || kind(id) != "MediaTransform2D") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, MediaDeformation2D value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "MediaDeformation2D", file);
+    }
+
+    fun int restore(string id, string root, MediaDeformation2D value) {
+        if (value == null || kind(id) != "MediaDeformation2D") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, KeyframeMultiCurve value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "KeyframeMultiCurve", file);
+    }
+
+    fun int restore(string id, string root, KeyframeMultiCurve value) {
+        if (value == null || kind(id) != "KeyframeMultiCurve") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, KeyframeMotionPath value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "KeyframeMotionPath", file);
+    }
+
+    fun int restore(string id, string root, KeyframeMotionPath value) {
+        if (value == null || kind(id) != "KeyframeMotionPath") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, KeyframeSequence value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "KeyframeSequence", file);
+    }
+
+    fun int restore(string id, string root, KeyframeSequence value) {
+        if (value == null || kind(id) != "KeyframeSequence") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
+    fun int snapshot(string id, VideoAudio value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckstate") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "VideoAudio", file);
+    }
+
+    fun int restore(string id, string root, VideoAudio value) {
+        if (value == null || kind(id) != "VideoAudio") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckstate", owner) => string file;
+        return file != "" && value.loadNative(file);
     }
 }

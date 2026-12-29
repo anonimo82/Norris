@@ -1,3 +1,4 @@
+#include "../json/StateIO.h"
 // Optional offline raster I/O for ChucK; no VM changes.
 #include "chuck_dl.h"
 #include "../media_color.h"
@@ -5361,6 +5362,7 @@ CK_DLL_QUERY(RasterIO) {
     QUERY->add_arg(QUERY,"float","opacity");
     if(!QUERY->end_class(QUERY))return FALSE;
     QUERY->begin_class(QUERY,"RasterLUT","Object");
+    TGP_REGISTER_STATE(lut);
     rasterLutOffset=QUERY->add_mvar(QUERY,"int","@rasterLutNative",FALSE);
     if(rasterLutOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,raster_lut_ctor);

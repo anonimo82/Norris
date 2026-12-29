@@ -1,3 +1,4 @@
+#include "../json/StateIO.h"
 #include "chuck_dl.h"
 #include "keyframe.h"
 #include "../file_compat.h"
@@ -422,6 +423,18 @@ CK_DLL_CTOR(path_ctor) {
 CK_DLL_DTOR(path_dtor) {
     delete motion_path(SELF,API); OBJ_MEMBER_UINT(SELF,pathOffset)=0;
 }
+static bool updateDistances(MotionPath &next) {
+    next.distances.assign(next.points.size()/next.dim,0.0);
+    for(size_t i=1;i<next.distances.size();i++){
+        double length=0;
+        for(size_t j=0;j<next.dim;j++)
+            length=std::hypot(length,next.points[i*next.dim+j]-next.points[(i-1)*next.dim+j]);
+        double sum=next.distances[i-1]+length;
+        if(!std::isfinite(sum))return false;
+        next.distances[i]=sum;
+    }
+    return true;
+}
 CK_DLL_MFUN(path_set) {
     RETURN->v_int=0;
     try {
@@ -432,20 +445,12 @@ CK_DLL_MFUN(path_set) {
         auto n=API->object->array_float_size(input);
         if(n<2*d||n%d||n/d>100000)return;
         MotionPath next; next.dim=d; next.points.resize(n);
-        next.distances.resize(n/d,0.0);
         for(t_CKINT i=0;i<n;i++){
             double x=API->object->array_float_get_idx(input,i);
             if(!std::isfinite(x))return;
             next.points[i]=x;
         }
-        for(size_t i=1;i<next.distances.size();i++){
-            double length=0;
-            for(size_t j=0;j<next.dim;j++)
-                length=std::hypot(length,next.points[i*d+j]-next.points[(i-1)*d+j]);
-            double sum=next.distances[i-1]+length;
-            if(!std::isfinite(sum))return;
-            next.distances[i]=sum;
-        }
+        if(!updateDistances(next)) return;
         *p=std::move(next); RETURN->v_int=1;
     }catch(...){}
 }
@@ -576,6 +581,7 @@ CK_DLL_MFUN(sequence_clear){
     if(auto *s=sequence(SELF,API))s->clips.clear();
 }
 
+#include "KeyframeState.inc"
 CK_DLL_QUERY(KeyframeIO) {
     QUERY->setname(QUERY,"KeyframeIO");
     QUERY->begin_class(QUERY,"KeyframeIO","Object");
@@ -691,6 +697,7 @@ CK_DLL_QUERY(KeyframeIO) {
     QUERY->add_arg(QUERY,"float","offsetSeconds");
     if(!QUERY->end_class(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"KeyframeMultiCurve","Object");
+    TGP_REGISTER_STATE(multichannel);
     multiOffset=QUERY->add_mvar(QUERY,"int","@multiNative",FALSE);
     if(multiOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,multi_ctor);
@@ -714,6 +721,7 @@ CK_DLL_QUERY(KeyframeIO) {
     QUERY->add_arg(QUERY,"float","timeSeconds");
     if(!QUERY->end_class(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"KeyframeMotionPath","Object");
+    TGP_REGISTER_STATE(motion);
     pathOffset=QUERY->add_mvar(QUERY,"int","@pathNative",FALSE);
     if(pathOffset==CK_INVALID_OFFSET)return FALSE;
     QUERY->add_ctor(QUERY,path_ctor);
@@ -729,6 +737,7 @@ CK_DLL_QUERY(KeyframeIO) {
     QUERY->add_arg(QUERY,"float[]","outputValues");
     if(!QUERY->end_class(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"KeyframeSequence","Object");
+    TGP_REGISTER_STATE(seq);
     sequenceOffset=QUERY->add_mvar(QUERY,"int","@sequenceNative",FALSE);
     if(sequenceOffset==CK_INVALID_OFFSET)return FALSE;
     QUERY->add_ctor(QUERY,sequence_ctor);

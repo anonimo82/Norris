@@ -1,3 +1,4 @@
+#include "../json/StateIO.h"
 #include "chuck_dl.h"
 #include <cmath>
 #include <cstdint>
@@ -348,9 +349,11 @@ CK_DLL_SFUN(geo_project) {
     RETURN->v_int=1;
 }
 
+#include "GeometryState.inc"
 CK_DLL_QUERY(MediaGeometry) {
     QUERY->setname(QUERY,"MediaGeometry");
     QUERY->begin_class(QUERY,"MediaGeometry","Object");
+    TGP_REGISTER_STATE(geo);
     offset=QUERY->add_mvar(QUERY,"int","@geometryNative",FALSE);
     if(offset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,geo_ctor); QUERY->add_dtor(QUERY,geo_dtor);
@@ -384,6 +387,7 @@ CK_DLL_QUERY(MediaGeometry) {
     QUERY->add_arg(QUERY,"float","last");QUERY->add_arg(QUERY,"float","fraction");
     if(!QUERY->end_class(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"MediaTransform2D","Object");
+    TGP_REGISTER_STATE(matrix);
     transformOffset=QUERY->add_mvar(QUERY,"int","@transformNative",FALSE);
     if(transformOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,transform_ctor);QUERY->add_dtor(QUERY,transform_dtor);
@@ -420,6 +424,7 @@ CK_DLL_QUERY(MediaGeometry) {
     QUERY->add_mfun(QUERY,transform_invert,"int","invert");
     if(!QUERY->end_class(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"MediaDeformation2D","Object");
+    TGP_REGISTER_STATE(deform);
     fieldOffset=QUERY->add_mvar(QUERY,"int","@deformationNative",FALSE);
     if(fieldOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,field_ctor);QUERY->add_dtor(QUERY,field_dtor);

@@ -231,3 +231,24 @@ CK_DLL_MFUN(raster_lut_apply) {
         RETURN->v_int=1;
     } catch(...) {}
 }
+
+static void lutArchive(mediaio::StateIO &io,RasterLut &lut) {
+    io.integer(lut.oneDimensional,0,1);
+    io.integer(lut.size,2,lut.oneDimensional?65536:65);
+    for(int i=0;i<3;i++) {
+        io.real(lut.minimum[i]); io.real(lut.maximum[i]);
+        io.check(lut.minimum[i]<lut.maximum[i] && lut.minimum[i]>=-1e6 && lut.maximum[i]<=1e6);
+    }
+    io.count(lut.knots,65);
+    if(!lut.knots.empty()) {
+        io.check(!lut.oneDimensional && lut.knots.size()==static_cast<size_t>(lut.size));
+        double previous=-1;
+        for(auto &k:lut.knots) { io.real(k); io.check(k>previous); previous=k; }
+        io.check(lut.knots.front()==0 && lut.knots.back()==1);
+    }
+    size_t n=lut.oneDimensional?lut.size:lut.size*lut.size*lut.size;
+    if(io.reading) lut.colors.resize(n);
+    io.check(lut.colors.size()==n);
+    for(auto &color:lut.colors) for(auto &v:color) { io.real(v); io.check(std::abs(v)<=1e6); }
+}
+TGP_STATE_CODEC(lut,lutState,"RasterLUT",lutArchive)

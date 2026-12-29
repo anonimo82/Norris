@@ -56,17 +56,23 @@ again replaces it. Use a fresh ID for a different version of an asset.
 
 | Kind | Representation |
 |---|---|
-| RasterImage | PNG |
+| RasterImage | Raw PNG plus red, green, blue, opacity and brightness controls when edited |
 | RasterLayers | Editable .cklayers stack with groups, masks, image controls and ordered effects |
 | RasterSequence | ZIP-compressed multipage TIFF and a comma-separated `delayMs` property |
 | VectorImage | SVG, loaded as editable when supported, otherwise as rendered SVG |
-| AudioBuffer | Double-precision WAV backup |
+| AudioBuffer | Double-precision WAV backup plus gain and balance when edited |
 | MidiSequence | Standard MIDI file |
 | TextDocument, TextFlow | Native .cktxt and .ckflow documents |
 | MusicXMLDocument | MusicXML |
 | SubtitleTrack | WebVTT |
 | KeyframeCurve | Text curve with outgoing modes and active Bézier handles |
-| Model3D | Binary glTF export |
+| Model3D | Binary glTF export or a native scene through snapshotScene |
+| TextFolio, TextPage | CKFOLIO, with one empty document for standalone page settings |
+| TextPdfOptions | Page range, outlines, size limit, bookmarks and links |
+| MediaGeometry, MediaTransform2D, MediaDeformation2D | Guides and grid, matrix, displacement grid |
+| KeyframeMultiCurve, KeyframeMotionPath, KeyframeSequence | Channels with handles, original control points, timed clips |
+| RasterLUT | Domains, knots and color samples |
+| VideoAudio | Decoded track samples, channel count and sample rate |
 
 For a reference, use the exact class name as the kind and save any edits
 beforehand. For video use `embedFile` or `reference` with kind `VideoClip`.
@@ -166,6 +172,71 @@ with Base64 data. Older readers require the original schema. Independently,
 `saveGzip(path)` and `loadGzip(path)` write and read one gzip member with
 the same uncompressed JSON budget. See [the project test](projects_test.ck).
 
+## Project state
+
+Import [ProjectJSON.ck](ProjectJSON.ck) to use timeline operations and the
+additional project adapters. Check each return value. A failed staged write
+leaves the previous archive in place. Readers return null on failure.
+
+```chuck
+@import "./ProjectJSON.ck";
+
+ProjectJSON project, loaded;
+AudioWaveProject edit;
+AudioBuffer samples;
+if (!edit.create(48000) || !samples.importSamples(48000, 1, [0.25, 0.5])) me.exit();
+if (edit.addTrack(1, 7).add(samples, 12, "Take") != 0) me.exit();
+if (!project.put("cut", edit) || !loaded.data.fromJSON(project.data.toJSON())) me.exit();
+loaded.wave("cut", "") @=> AudioWaveProject copy;
+if (copy != null) <<< copy.tracks[0].at(0).label >>>;
+```
+
+| Write | Read |
+|---|---|
+| `put(id, value)` for wave projects, export settings and automation | `wave(id, root)`, `waveExport(id)`, `lane(id, root)` |
+| `put` for timing, scales and stems | `musicalTime(id)`, `timecode(id)`, `anchor(id)`, `metronome(id)`, `scale(id)`, `stems(id, root)` |
+| `put` for model animation and captions | `clipLibrary(id, root)`, `clipSchedule(id, root)`, `caption(id, root)` |
+| `put` for publication data | `palette(id)`, `notes(id)`, `folioIndex(id)` |
+| `putGroup(id, group, mixerID, mixer)`, `putScene(id, scene, mixerID)` | `group(id, mixer)`, `scene(id, mixer)` on the same restored mixer |
+| `putCue(id, cue, sessionID)` for an inactive cue | `clipCue(id, root)` or `clipCue(id, session)` |
+| `putImage(id, image, assetID)`, `putVideoLink(id, video, sessionID, assetID)` | `image(id, root, destination)`, `videoLink(id, root, destination)` with an optional fourth session argument |
+| `putScore(id, score, metadata, diagnostics)` | `score(id, root, metadata, diagnostics)` through MusicScoreXml. Review conversion diagnostics. |
+| `put` for audio/video effect chains and MIDI patches | `audioChain(id)`, `videoChain(id)`, `midiPatch(id)` |
+
+Save the referenced session or mixer first. Use an empty asset ID to embed
+the image or movie from its current file, or supply an existing resource ID.
+Embedded files that must stay open require a fresh destination path owned
+by the caller. A file can remain there if subsequent decoding fails.
+Use `bind(instance, id)` for existing media resources before writing.
+A single timeline read reuses instances for repeated audio, MIDI, raster and
+vector IDs. Independent reads create independent graphs. Pass an already
+restored session when several cues or videos must share it.
+
+For live effects and endpoints, call `bindRuntime(name, instance)` before
+writing and again with the corresponding local instances before reading.
+Only names, order, routing and flags are archived. Missing bindings fail
+the read. No executable code, active notes, device handles or caches are
+restored. Use `clearRuntime()` to release these bindings.
+
+[SceneJSON.ck](SceneJSON.ck) additionally requires ChuGL. Use `putLibrary`
+and `library` for source scenes, unit scale, background and ambient color.
+The library recreates geometry and material views from the model. Changes
+made solely to live graphics objects require application handling.
+`putCollection` and `collection` preserve shared child collections and
+resolve members through runtime bindings.
+
+Edited image and audio snapshots reserve `meta.tgp.controls` and
+`meta.tgp.control.*`. Existing archives without these fields retain their
+original decoding behavior. Earlier readers will see the raw media.
+For linked assets, save the desired underlying file before binding it.
+
+The new numeric, LUT, PDF settings and decoded audio snapshots use
+`saveNative` and `loadNative` with a type/version tag and little-endian
+64-bit integers and finite binary64 values. The native file limit is
+192 MiB, subject to the outer JSON budget. VideoAudio stores up to
+25,165,808 interleaved samples. Keep larger tracks in their source movie.
+Use `.ckfolio` for page and folio references.
+
 ## Verification
 
 Run `tools/multimedia/build-and-test-linux.sh --group media-json` on Linux
@@ -173,3 +244,10 @@ or select `-Group media-json` in the Windows build script. The suite checks
 typed round trips, external resolution, shared IDs, UTF-8, strict input
 validation and exclusive creation. Python independently parses the output
 and compares extracted binary and video data with the original files.
+
+
+Run the five JSON groups with `tools/multimedia/build-and-test-linux.sh --mode Local`
+or `-Mode Local` on Windows. The `json-project-state` group includes
+[project round trips](project_state_test.ck) and independent native file
+references. Set `CHUGL_CHUGIN_DIR` to enable the additional
+[scene graph probe](scene_json_test.ck).

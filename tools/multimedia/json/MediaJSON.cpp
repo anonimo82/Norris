@@ -129,6 +129,29 @@ CK_DLL_MFUN(json_real) {
     } catch(...) {}
 }
 
+// Attach raw asset controls in the same insertion as the payload.
+CK_DLL_MFUN(json_embed_controls) {
+    RETURN->v_int=0;
+    try {
+        auto *p=archive(SELF,API);
+        auto id=argument(ARGS,API);
+        auto type=argument(ARGS,API);
+        auto path=argument(ARGS,API);
+        auto a=reinterpret_cast<Chuck_DL_Api::ArrayFloat>(GET_NEXT_OBJECT(ARGS));
+        if(!p || !a) return;
+        auto count=API->object->array_float_size(a);
+        if(!((type=="RasterImage" && count==5) || (type=="AudioBuffer" && count==2))) return;
+        Fields fields;
+        for(t_CKINT i=0;i<count;i++) {
+            double v=API->object->array_float_get_idx(a,i);
+            if(!std::isfinite(v)) return;
+            char text[G_ASCII_DTOSTR_BUF_SIZE];
+            fields["tgp.control."+std::to_string(i)]=g_ascii_dtostr(text,sizeof(text),v);
+        }
+        RETURN->v_int=p->add(id,type,"base64",path,"tgp.controls","1",fields);
+    } catch(...) {}
+}
+
 CK_DLL_MFUN(json_embed_bytes) {
     RETURN->v_int = 0;
     try {
@@ -209,6 +232,8 @@ bool registerMediaJSON(Chuck_DL_Query *QUERY) {
     method(json_embed,"int","embedFile",{"id","kind","path"});
     method(json_embed_meta,"int","embedFile",{"id","kind","path","key","value"});
     method(json_reference,"int","reference",{"id","kind","relativePath"});
+    method(json_embed_controls,"int","embedControlled",{"id","kind","path"});
+    QUERY->add_arg(QUERY,"float[]","controls");
     method(json_extract,"int","extract",{"id","destination"});
     method(json_resolve,"string","resolve",{"id","root"});
     method(json_stage,"string","scratchPath",{"extension"});
