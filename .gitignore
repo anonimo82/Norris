@@ -38,3 +38,4 @@ src/qt-build/debug-emitter.cpp
 src/qt-build/debug-vm.cpp
 src/ma-debug
 src/qt-build/debug-calls.cpp
+src/qt-build/check-workspace

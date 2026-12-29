@@ -20,6 +20,10 @@ With `miniAudicle` and `chuck` in the same parent directory, run `sh setup-local
 
 The fork includes [multimedia chugin sources](src/chuck/tools/multimedia/README.md). Build these separately for the target platform and add their installation directory to the ChuGin search paths in miniAudicle preferences. For the Windows build in the sibling checkout, select `../chuck/build/multimedia-windows/install/chugins`. The script initializes the standard CCRMA collection in `src/chugins` for the plugins missing from the fork.
 
+### Qt workspace
+
+The editor opens in a single window. **Console Monitor** (Ctrl+0) and **Virtual Machine Monitor** (Ctrl+1) share a tab bar below the documents. Drag the horizontal divider to resize the two areas. The console keeps collecting output while you view the VM. Document tabs can be reordered within the editor. All tabs stay inside the main window, and the Problems panel can be hidden or shown with Ctrl+Shift+M.
+
 ### Qt editor code assistance
 
 Press **Ctrl+Space** for completions, **F12** for a definition in the document or an imported ChucK source file, **Ctrl+Shift+O** for document symbols and **Ctrl+Shift+M** for the Problems panel. Use **F8** and **Shift+F8** to navigate diagnostics and **Ctrl+.** to apply a suggested correction. Type `SinOsc osc;` followed by `osc.` to explore inherited methods. Right-click for snippets and per-tab settings.

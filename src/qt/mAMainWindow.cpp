@@ -97,8 +97,14 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
         pathsToOpen.append(arg);
     }
 
-    m_consoleMonitor = new mAConsoleMonitor(NULL, ma);
-    m_vmMonitor = new mAVMMonitor(NULL, this, ma);
+    // Keep the document tab bar reserved for editable source files.
+    m_consoleMonitor = new mAConsoleMonitor(ui->monitorTabs, ma);
+    m_vmMonitor = new mAVMMonitor(ui->monitorTabs, this, ma);
+    ui->monitorTabs->addTab(m_consoleMonitor, tr("Console Monitor"));
+    ui->monitorTabs->addTab(m_vmMonitor, tr("Virtual Machine Monitor"));
+    ui->workspaceSplitter->setStretchFactor(0, 1);
+    ui->workspaceSplitter->setStretchFactor(1, 1);
+    ui->workspaceSplitter->setSizes({400, 200});
     auto vmButton = new QPushButton("VM stopped",this);
     vmButton->setFlat(true);
     vmButton->setFocusPolicy(Qt::NoFocus);
@@ -170,18 +176,6 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
     this->move(available.left() + available.width()*0.5 - this->frameGeometry().width()/2,
                100);
     this->show();
-
-    // position left edge at 0.2, bottom edge at 0.8
-    m_consoleMonitor->move(available.left() + available.width()*0.2,
-                           available.top() + available.height()*0.8 - m_consoleMonitor->frameGeometry().height());
-    m_consoleMonitor->setAttribute(Qt::WA_QuitOnClose, false);
-    m_consoleMonitor->show();
-
-    // position right edge at 0.8, center vertically
-    m_vmMonitor->move(available.left() + available.width()*0.8 - m_vmMonitor->frameGeometry().width(),
-                      available.top() + available.height()*0.2);
-    m_vmMonitor->setAttribute(Qt::WA_QuitOnClose, false);
-    m_vmMonitor->show();
 
     m_preferencesWindow = new mAPreferencesWindow(NULL, ma);
     // position in center of main window
@@ -804,16 +798,12 @@ void mAMainWindow::showPreferences()
 
 void mAMainWindow::showConsoleMonitor()
 {
-    m_consoleMonitor->show();
-    m_consoleMonitor->raise();
-    m_consoleMonitor->activateWindow();
+    ui->monitorTabs->setCurrentWidget(m_consoleMonitor);
 }
 
 void mAMainWindow::showVirtualMachineMonitor()
 {
-    m_vmMonitor->show();
-    m_vmMonitor->raise();
-    m_vmMonitor->activateWindow();
+    ui->monitorTabs->setCurrentWidget(m_vmMonitor);
 }
 
 void mAMainWindow::showDeviceBrowser()

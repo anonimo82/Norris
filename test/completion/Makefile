@@ -49,3 +49,8 @@ check-debugger: qt-build/ma-debug
 check-debug-editor: qt-build/ma-debug
 	$(CXX) $(CXXFLAGS) $(INCPATH) ../test/completion/editor.cpp $(filter-out qt-build/main.o,$(OBJECTS)) $(LIBS) -lQt6Test -o qt-build/check-completion
 	QT_QPA_PLATFORM=offscreen qt-build/check-completion --debug-test
+
+.PHONY: check-workspace
+check-workspace: $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $(INCPATH) ../test/completion/workspace.cpp $(filter-out qt-build/main.o,$(OBJECTS)) $(LIBS) -lQt6Test -o qt-build/check-workspace
+	QT_QPA_PLATFORM=offscreen qt-build/check-workspace

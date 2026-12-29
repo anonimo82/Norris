@@ -190,7 +190,7 @@ int privateNumber;
 
 Open a second document in the same window. Type `LiveVoi` or `LiveVoice v; v.` to see the public class and its method. Type `liveOsc.` for the shared oscillator's members. The editor uses the type from the running VM, while a declaration in the current scope takes precedence. The first shred's ordinary local variable `privateNumber` remains private. To use a shared variable in executable ChucK code, declare it with the same global type and name in each document that accesses it.
 
-The status bar shows the sample rate, VM time in seconds and active shred count. Hover over the VM button to inspect up to twelve shred IDs, names and ages and twelve shared global names and types. Click it to open the full Virtual Machine Monitor. The time display follows ChucK time and can differ from wall-clock time.
+The status bar shows the sample rate, VM time in seconds and active shred count. Hover over the VM button to inspect up to twelve shred IDs, names and ages and twelve shared global names and types. Click it to select the Virtual Machine Monitor tab below the editor. The time display follows ChucK time and can differ from wall-clock time.
 
 * Adding or replacing code through miniAudicle refreshes the compiler snapshot. The editor also requests global names and types when the active shred IDs change. Updates arrive asynchronously through the existing VM monitor.
 * Ending a shred does not necessarily unload its public classes or globals. **Clear Virtual Machine** resets the user namespace. Stopping the VM discards the runtime snapshot and leaves document and plugin completion available.
@@ -223,6 +223,7 @@ Run from the repository root with Qt 6 qmake available.
 ```sh
 cd src
 make linux
+make -f ../test/completion/Makefile check-workspace
 make -f ../test/completion/Makefile check-runtime
 make -f ../test/completion/Makefile check-completion
 make -f ../test/completion/Makefile check-completion \

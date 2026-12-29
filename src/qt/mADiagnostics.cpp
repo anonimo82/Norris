@@ -22,6 +22,7 @@ mADiagnostics::mADiagnostics(QMainWindow *window, QTabWidget *pages, QMenu *menu
     tree->header()->setStretchLastSection(false);
     tree->header()->setSectionResizeMode(3,QHeaderView::Stretch);
     tree->header()->setSectionResizeMode(4,QHeaderView::ResizeToContents);
+    setFeatures(QDockWidget::DockWidgetClosable);
     setWidget(tree);
     window->addDockWidget(Qt::BottomDockWidgetArea,this);
     auto toggle = toggleViewAction();
