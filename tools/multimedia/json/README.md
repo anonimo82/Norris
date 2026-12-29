@@ -133,8 +133,38 @@ guarantee that a codec will accept a payload or limit its expanded memory use.
 
 Limits are 4,096 resources, 65,536 resource fields and 256 UTF-8 bytes per ID,
 type or property/role name. The JSON input and encoded archive budget are each
-64 MiB including structural overhead. Base64 uses about four bytes per three
+256 MiB including structural overhead. Base64 uses about four bytes per three
 source bytes. Use references for large recordings and movies.
+
+## Editable projects
+
+Import `TimelineJSON.ck` and use `putSession`, `putVideo` or `putMixer` with
+a unique ID and the live object. Each successful call replaces the project's
+`data` archive with a staged copy. Save through `project.data.save(path)`.
+After loading into `data`, call `session(id, root)`, `video(id, root)` or
+`mixer(id, root)`. Check for null before editing or rendering.
+
+Media is embedded by default. To link a file, first call
+`project.data.reference("red", "RasterImage", "red.png")` and then
+`project.bind(v.sources[2].frames[0], "red")` before exporting the timeline.
+Bind the stored instance, since a timeline can copy incoming objects.
+See [the timeline test](timelines_test.ck) for playlists, shared nested
+timelines, proxies, audio and mixer routing.
+
+For trusted 3D scenes, use `snapshotScene(id, model)` and
+`restoreScene(id, root, model)` on MediaArchive. For linked scenes use
+`model.saveScene(path)` and kind `ModelScene/1`. This native snapshot uses
+Assimp's binary codec, retains hierarchy, model controls and playback, and
+omits arbitrary node metadata. Local PNG/JPEG maps under the source directory
+are collected once per path (64 MiB each, 192 MiB total). A missing or
+unsupported external map fails the export. The binary scene limit is 192 MiB.
+
+Call `compact()` before saving to share identical embedded bytes when it
+saves space. IDs and properties stay separate. Archives using this feature
+declare `tgp.media/1+shared`. Each `shared` value points directly to an ID
+with Base64 data. Older readers require the original schema. Independently,
+`saveGzip(path)` and `loadGzip(path)` write and read one gzip member with
+the same uncompressed JSON budget. See [the project test](projects_test.ck).
 
 ## Verification
 

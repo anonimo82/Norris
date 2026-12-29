@@ -246,6 +246,8 @@
     "capture-transport-integration",
     "raster-layer-effects",
     "media-json",
-    "json-raster-layers"
+    "json-raster-layers",
+    "json-timelines",
+    "json-projects"
   ]
 }

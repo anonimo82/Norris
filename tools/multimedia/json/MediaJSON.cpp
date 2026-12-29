@@ -1,5 +1,7 @@
 #include "chuck_dl.h"
 #include "MediaJSON.h"
+#include <cmath>
+#include <limits>
 
 namespace {
 using namespace mediajson;
@@ -38,6 +40,9 @@ string argument(void *&args, CK_DL_API API) {
         RETURN->v_string = API->object->create_string(VM,result.c_str(),FALSE); \
     }
 
+JSON_INT(json_compact, p->compact())
+JSON_INT(json_save_gzip, p->saveGzip(argument(ARGS,API)))
+JSON_INT(json_load_gzip, p->loadGzip(argument(ARGS,API)))
 JSON_INT(json_size, p->size())
 JSON_INT(json_parse, p->parse(argument(ARGS,API)))
 JSON_INT(json_load, p->parse(readFile(argument(ARGS,API),limit)))
@@ -97,6 +102,33 @@ bool extract(Archive &p,void *args,CK_DL_API API) {
     return create(path,decode(p.get(id,"base64")));
 }
 JSON_INT(json_extract, extract(*p,ARGS,API))
+// Locale-independent round trip for timeline rates, mix gains and automation.
+CK_DLL_MFUN(json_set_real) {
+    RETURN->v_int=0;
+    try {
+        auto *p=archive(SELF,API);
+        auto id=argument(ARGS,API);
+        auto key=argument(ARGS,API);
+        auto value=GET_NEXT_FLOAT(ARGS);
+        if(!p || !std::isfinite(value)) return;
+        char text[G_ASCII_DTOSTR_BUF_SIZE];
+        RETURN->v_int=p->set(id,"meta.",key,g_ascii_dtostr(text,sizeof(text),value));
+    } catch(...) {}
+}
+
+CK_DLL_MFUN(json_real) {
+    RETURN->v_float=std::numeric_limits<double>::quiet_NaN();
+    try {
+        auto *p=archive(SELF,API);
+        if(!p) return;
+        auto text=pairValue(*p,ARGS,API,"meta.");
+        if(text.empty() || text.size()>64 || text.find_first_not_of("0123456789-+.eE")!=string::npos) return;
+        char *end=nullptr;
+        double value=g_ascii_strtod(text.c_str(),&end);
+        if(end==text.c_str()+text.size() && std::isfinite(value)) RETURN->v_float=value;
+    } catch(...) {}
+}
+
 CK_DLL_MFUN(json_embed_bytes) {
     RETURN->v_int = 0;
     try {
@@ -157,6 +189,9 @@ bool registerMediaJSON(Chuck_DL_Query *QUERY) {
         QUERY->add_mfun(QUERY,fn,result,name);
         for(auto param:params) QUERY->add_arg(QUERY,"string",param);
     };
+    method(json_compact,"int","compact",{});
+    method(json_save_gzip,"int","saveGzip",{"path"});
+    method(json_load_gzip,"int","loadGzip",{"path"});
     method(json_size,"int","count",{});
     method(json_id,"string","idAt",{});
     QUERY->add_arg(QUERY,"int","index");
@@ -177,6 +212,9 @@ bool registerMediaJSON(Chuck_DL_Query *QUERY) {
     method(json_extract,"int","extract",{"id","destination"});
     method(json_resolve,"string","resolve",{"id","root"});
     method(json_stage,"string","scratchPath",{"extension"});
+    method(json_real,"float","realValue",{"id","key"});
+    method(json_set_real,"int","setReal",{"id","key"});
+    QUERY->add_arg(QUERY,"float","value");
     method(json_set,"int","setProperty",{"id","key","value"});
     method(json_meta,"string","property",{"id","key"});
     method(json_link,"int","link",{"id","role","target"});

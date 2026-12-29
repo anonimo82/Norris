@@ -5,6 +5,9 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <set>
+#include <string_view>
+#include <zlib.h>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -14,10 +17,11 @@ namespace fs = std::filesystem;
 using std::string;
 using Fields = std::map<string,string>;
 using Resources = std::map<string,Fields>;
-constexpr size_t limit = 64 * 1024 * 1024;
+constexpr size_t limit = 256 * 1024 * 1024;
 constexpr size_t maxItems = 4096;
 constexpr size_t maxFields = 65536;
 constexpr auto schema = "tgp.media/1";
+constexpr auto sharedSchema = "tgp.media/1+shared";
 
 inline void require(bool ok) {
     if(!ok) throw std::invalid_argument("invalid media archive");
@@ -144,10 +148,12 @@ public:
     Resources parse() {
         require(s.size()<=limit && valid(s));
         Resources result;
-        bool version = false, items = false;
+        bool version = false, items = false, shared = false;
         object([&](const string &key) {
             if(key=="schema") {
-                require(!version && text()==schema);
+                auto label = text();
+                shared = label==sharedSchema;
+                require(!version && (label==schema || shared));
                 version = true;
                 return;
             }
@@ -162,18 +168,20 @@ public:
                     if(field=="type") require(name(value));
                     else if(field=="path") require(relative(value));
                     else if(field=="base64") decode(value);
+                    else if(field=="shared") require(name(value));
                     else {
                         require((field.compare(0,5,"meta.")==0 || field.compare(0,5,"link.")==0)
                                 && name(field.substr(5)));
                     }
                     record.emplace(field,std::move(value));
                 });
-                require(record.count("type") && !(record.count("base64") && record.count("path")));
+                require(record.count("type") && record.count("base64")+record.count("path")+record.count("shared")<=1);
             });
         });
         spaces(); require(version && items && i==s.size());
         for(const auto &item:result) for(const auto &f:item.second)
             if(f.first.compare(0,5,"link.")==0) require(result.count(f.second));
+            else if(f.first=="shared") require(shared && result.at(f.second).count("base64"));
         return result;
     }
 };
@@ -235,7 +243,9 @@ public:
         return std::next(records.begin(),n)->first;
     }
     const string &get(const string &id,const string &key) const {
-        return records.at(id).at(key);
+        const auto &item = records.at(id);
+        if(key=="base64" && item.count("shared")) return records.at(item.at("shared")).at(key);
+        return item.at(key);
     }
     string fieldAt(const string &id,size_t n) const {
         const auto &item = records.at(id);
@@ -279,9 +289,41 @@ public:
         bytes = n;
         return true;
     }
+    // Keep distinct resource IDs and metadata. Only the binary value is shared.
+    bool compact() {
+        std::map<std::string_view,string> owners;
+        // A later insertion can sort before an existing owner. Keep referenced
+        // payloads in place so repeated compaction never creates alias chains.
+        std::set<string> pinned;
+        for(const auto &item:records) {
+            auto alias = item.second.find("shared");
+            if(alias==item.second.end()) continue;
+            const auto &owner = alias->second;
+            pinned.insert(owner);
+            owners.emplace(records.at(owner).at("base64"),owner);
+        }
+        for(auto &item:records) {
+            auto &fields = item.second;
+            auto payload = fields.find("base64");
+            if(payload==fields.end() || pinned.count(item.first)) continue;
+            auto entry = owners.emplace(payload->second,item.first);
+            if(entry.second) continue;
+            auto &owner = entry.first->second;
+            auto oldSize = fieldCost("base64",payload->second);
+            auto newSize = fieldCost("shared",owner);
+            if(oldSize<=newSize) continue;
+            fields.emplace("shared",owner);
+            fields.erase(payload);
+            bytes -= oldSize-newSize;
+        }
+        return true;
+    }
     string dump() const {
         string out = "{\"schema\":\"";
-        out += schema;
+        bool shared = false;
+        for(const auto &item:records) if(item.second.count("shared")) { shared=true; break; }
+        out.reserve(bytes+64);
+        out += shared ? sharedSchema : schema;
         out += "\",\"resources\":{";
         for(const auto &item:records) {
             if(out.back()!='{') out += ',';
@@ -313,7 +355,41 @@ public:
     }
     string mode(const string &id) const {
         const auto &item = records.at(id);
-        return item.count("path") ? "REFERENCE" : item.count("base64") ? "EMBEDDED" : "NODE";
+        return item.count("path") ? "REFERENCE" : (item.count("base64") || item.count("shared")) ? "EMBEDDED" : "NODE";
+    }
+    bool saveGzip(const string &path) const {
+        auto document = dump();
+        z_stream stream{};
+        require(deflateInit2(&stream,Z_DEFAULT_COMPRESSION,Z_DEFLATED,MAX_WBITS+16,8,Z_DEFAULT_STRATEGY)==Z_OK);
+        auto guard = std::unique_ptr<z_stream,decltype(&deflateEnd)>(&stream,deflateEnd);
+        string compressed(deflateBound(&stream,document.size()),'\0');
+        stream.next_in = reinterpret_cast<Bytef *>(document.data());
+        stream.avail_in = document.size();
+        stream.next_out = reinterpret_cast<Bytef *>(compressed.data());
+        stream.avail_out = compressed.size();
+        require(deflate(&stream,Z_FINISH)==Z_STREAM_END);
+        compressed.resize(stream.total_out);
+        return create(path,compressed);
+    }
+    bool loadGzip(const string &path) {
+        auto compressed = readFile(path,limit+limit/100+1024);
+        z_stream stream{};
+        require(inflateInit2(&stream,MAX_WBITS+16)==Z_OK);
+        auto guard = std::unique_ptr<z_stream,decltype(&inflateEnd)>(&stream,inflateEnd);
+        stream.next_in = reinterpret_cast<Bytef *>(compressed.data());
+        stream.avail_in = compressed.size();
+        string document;
+        unsigned char buffer[32768];
+        int status;
+        do {
+            stream.next_out = buffer;
+            stream.avail_out = sizeof(buffer);
+            status = inflate(&stream,Z_NO_FLUSH);
+            require((status==Z_OK || status==Z_STREAM_END) && stream.total_out<=limit);
+            document.append(reinterpret_cast<const char *>(buffer),sizeof(buffer)-stream.avail_out);
+        } while(status!=Z_STREAM_END);
+        require(!stream.avail_in);
+        return parse(document);
     }
     string resolve(const string &id,const string &root) const {
         require(!root.empty() && valid(root) && fs::is_directory(root));

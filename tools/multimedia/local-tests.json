@@ -1,4 +1,4 @@
 {
   "version": 1,
-  "groups": ["media-json", "json-raster-layers"]
+  "groups": ["media-json", "json-raster-layers", "json-timelines", "json-projects"]
 }

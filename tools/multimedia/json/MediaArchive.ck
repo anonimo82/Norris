@@ -204,6 +204,20 @@ public class MediaArchive extends MediaJSON {
         return file != "" && value.load(file);
     }
 
+    fun int snapshotScene(string id, Model3D value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("ckscene") => string file;
+        return file != "" && value.saveScene(file) && embedFile(id, "ModelScene/1", file);
+    }
+
+    fun int restoreScene(string id, string root, Model3D value) {
+        if (value == null || kind(id) != "ModelScene/1") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "ckscene", owner) => string file;
+        return file != "" && value.loadScene(file);
+    }
+
     fun int snapshot(string id, Model3D value) {
         if (value == null || kind(id) != "") return 0;
         MediaJSON owner;
