@@ -17,6 +17,8 @@
 #include <map>
 #include <random>
 #include <sstream>
+#include <cstring>
+#include <fstream>
 #include <iomanip>
 #include <cmath>
 #include <cstdint>
@@ -5205,6 +5207,21 @@ CK_DLL_MFUN(model3d_base_texture_count) {
 namespace {
 // Resolve only local relative paths beneath the model's canonical directory.
 // Embedded resources, absolute paths, URLs and traversal are not accepted.
+std::string localSceneAsset(const fs::path &directory,std::string name) {
+    if(directory.empty()) return {};
+    if(name.empty()||name[0]=='*'||name.find(':')!=std::string::npos) return {};
+    std::replace(name.begin(),name.end(),'\\','/');
+    fs::path relative(name);
+    if(relative.is_absolute()||relative.has_root_path()) return {};
+    for(const auto &part:relative) if(part=="..") return {};
+    auto candidate=fs::canonical(directory/relative);
+    auto root=directory;
+    auto a=root.begin(),b=candidate.begin();
+    for(;a!=root.end();++a,++b)
+        if(b==candidate.end()||*a!=*b) return {};
+    if(!fs::is_regular_file(candidate)) return {};
+    return candidate.string();
+}
 std::string externalBaseTexture(ModelState *p,t_CKINT index,t_CKINT slot) {
     auto *m=materialByIndex(p,index);
     if(!m||p->sourceDirectory.empty()||slot<0) return {};
@@ -5215,19 +5232,7 @@ std::string externalBaseTexture(ModelState *p,t_CKINT index,t_CKINT slot) {
     aiTextureMapping mapping=aiTextureMapping_UV;
     if(m->GetTexture(kind,static_cast<unsigned>(slot),&value,&mapping,&uvIndex)!=AI_SUCCESS||
        mapping!=aiTextureMapping_UV||uvIndex!=0) return {};
-    std::string name(value.C_Str());
-    if(name.empty()||name[0]=='*'||name.find(':')!=std::string::npos) return {};
-    std::replace(name.begin(),name.end(),'\\','/');
-    fs::path relative(name);
-    if(relative.is_absolute()||relative.has_root_path()) return {};
-    for(const auto &part:relative) if(part=="..") return {};
-    auto candidate=fs::canonical(p->sourceDirectory/relative);
-    auto root=p->sourceDirectory;
-    auto a=root.begin(),b=candidate.begin();
-    for(;a!=root.end();++a,++b)
-        if(b==candidate.end()||*a!=*b) return {};
-    if(!fs::is_regular_file(candidate)) return {};
-    return candidate.string();
+    return localSceneAsset(p->sourceDirectory,value.C_Str());
 }
 }
 CK_DLL_MFUN(model3d_base_texture_path) {
@@ -6433,6 +6438,143 @@ bool playbackPose(ModelState *p,const ModelState::Playback &v) {
     applyClip(p,next); return true;
 }
 }
+namespace {
+// Work on a private copy. Collect each local PNG/JPEG once, including maps
+// shared by multiple material slots. Fail instead of leaving dangling paths.
+bool collectSceneTextures(ModelState &model) {
+    auto *scene=model.generated ? model.generated.get() : model.copiedImport.get();
+    if(!scene) return false;
+    std::map<fs::path,unsigned> known;
+    std::vector<std::unique_ptr<aiTexture>> added;
+    size_t budget=192u*1024*1024;
+    for(unsigned i=0;i<scene->mNumMaterials;i++) {
+        auto *material=scene->mMaterials[i];
+        std::vector<std::pair<unsigned,unsigned>> slots;
+        for(unsigned j=0;j<material->mNumProperties;j++) {
+            auto *prop=material->mProperties[j];
+            if(std::strcmp(prop->mKey.C_Str(),"$tex.file")==0)
+                slots.emplace_back(prop->mSemantic,prop->mIndex);
+        }
+        for(const auto &slot:slots) {
+            aiString value;
+            if(material->Get(AI_MATKEY_TEXTURE(slot.first,slot.second),value)!=AI_SUCCESS) return false;
+            if(scene->GetEmbeddedTexture(value.C_Str())) continue;
+            auto path=localSceneAsset(model.sourceDirectory,value.C_Str());
+            if(path.empty()) return false;
+            auto found=known.find(path);
+            if(found==known.end()) {
+                auto size=fs::file_size(path);
+                if(!size || size>64u*1024*1024 || size>budget) return false;
+                budget-=size;
+                auto tex=std::make_unique<aiTexture>();
+                tex->mWidth=static_cast<unsigned>(size);
+                tex->pcData=new aiTexel[(size+sizeof(aiTexel)-1)/sizeof(aiTexel)]{};
+                std::ifstream input(path,std::ios::binary);
+                if(!input.read(reinterpret_cast<char *>(tex->pcData),size)) return false;
+                auto format=embeddedFormat(tex.get());
+                if(format.empty()) return false;
+                std::memcpy(tex->achFormatHint,format.c_str(),format.size()+1);
+                found=known.emplace(path,scene->mNumTextures+added.size()).first;
+                added.push_back(std::move(tex));
+            }
+            aiString ref("*"+std::to_string(found->second));
+            if(material->AddProperty(&ref,AI_MATKEY_TEXTURE(slot.first,slot.second))!=AI_SUCCESS) return false;
+        }
+    }
+    if(!added.empty()) {
+        auto textures=std::make_unique<aiTexture *[]>(scene->mNumTextures+added.size());
+        for(unsigned i=0;i<scene->mNumTextures;i++) textures[i]=scene->mTextures[i];
+        for(auto &tex:added) textures[scene->mNumTextures++]=tex.release();
+        delete[] scene->mTextures;
+        scene->mTextures=textures.release();
+    }
+    return true;
+}
+}
+// Trusted native snapshots use the installed Assimp binary scene codec.
+// Keep model controls separate instead of adding a synthetic transform node.
+CK_DLL_MFUN(model3d_save_scene) {
+    RETURN->v_int=0;
+    try {
+        auto *p=modelState(SELF,API);
+        auto path=GET_NEXT_STRING_SAFE(ARGS);
+        if(!p || !p->scene || !p->scene->mRootNode) return;
+        ModelState portable;
+        if(!copyModel(portable,*p) || !collectSceneTextures(portable)) return;
+        // The binary codec cannot round-trip arbitrary importer metadata.
+        // Exclude it on the private export copy, never on the live scene.
+        std::vector<SceneNodeEntry> nodes;
+        if(!sceneNodes(&portable,nodes)) return;
+        for(auto &entry:nodes) {
+            auto *node=const_cast<aiNode *>(entry.node);
+            delete node->mMetaData;
+            node->mMetaData=nullptr;
+        }
+        Assimp::Exporter exporter;
+        auto *blob=exporter.ExportToBlob(portable.scene,"assbin");
+        if(!blob || blob->next || !blob->size || blob->size>192u*1024*1024) return;
+        const auto &v=p->playback;
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream<<std::setprecision(std::numeric_limits<double>::max_digits10);
+        stream<<"TGPSCENE1 "<<int(bool(p->generated))<<' '<<blob->size;
+        for(auto control:p->controls) stream<<' '<<control;
+        stream<<' '<<v.clip<<' '<<v.target<<' '<<v.loop<<' '<<v.paused<<' '<<v.ended
+              <<' '<<v.cursor<<' '<<v.targetCursor<<' '<<v.speed<<' '<<v.fade<<' '<<v.elapsed<<'\n';
+        if(!stream) return;
+        const auto header=stream.str();
+        FILE *f=mediaio::openNew(path.c_str());
+        if(!f) return;
+        bool ok=std::fwrite(header.data(),1,header.size(),f)==header.size() &&
+                std::fwrite(blob->data,1,blob->size,f)==blob->size;
+        if(std::fclose(f)!=0 || !ok) std::remove(path.c_str());
+        else RETURN->v_int=1;
+    } catch(...) {}
+}
+
+CK_DLL_MFUN(model3d_load_scene) {
+    RETURN->v_int=0;
+    try {
+        auto *p=modelState(SELF,API);
+        auto path=GET_NEXT_STRING_SAFE(ARGS);
+        if(!p) return;
+        std::ifstream input(path,std::ios::binary);
+        char header[1024];
+        if(!input.getline(header,sizeof(header))) return;
+        std::istringstream stream(header);
+        stream.imbue(std::locale::classic());
+        std::string magic;
+        int generated;
+        size_t size;
+        if(!(stream>>magic>>generated>>size) || magic!="TGPSCENE1" ||
+           (generated!=0 && generated!=1) || size<512 || size>192u*1024*1024) return;
+        ModelState staged;
+        for(size_t i=0;i<staged.controls.size();i++) {
+            double value;
+            if(!(stream>>value) || !std::isfinite(modelSet(&staged,i,value))) return;
+        }
+        auto &v=staged.playback;
+        if(!(stream>>v.clip>>v.target>>v.loop>>v.paused>>v.ended>>v.cursor>>v.targetCursor
+             >>v.speed>>v.fade>>v.elapsed) || !stream.eof() || v.clip< -1 || v.target< -1 ||
+           (v.loop&~1) || (v.paused&~1) || (v.ended&~1) || v.speed<0.0625 || v.speed>16 ||
+           v.cursor<0 || v.targetCursor<0 || v.fade<0 || v.elapsed<0 ||
+           (v.target>=0 && (v.clip<0 || v.fade<=0 || v.elapsed>v.fade))) return;
+        if(fs::file_size(path)!=static_cast<size_t>(input.tellg())+size) return;
+        std::vector<char> bytes(size);
+        if(!input.read(bytes.data(),size) || std::memcmp(bytes.data(),"ASSIMP.binary-dump.",19)!=0) return;
+        Assimp::Importer importer;
+        auto *scene=importer.ReadFileFromMemory(bytes.data(),size,aiProcess_ValidateDataStructure,"assbin");
+        if(!scene || !scene->mRootNode) return;
+        auto *owned=importer.GetOrphanedScene();
+        (generated ? staged.generated : staged.copiedImport).reset(owned);
+        if(!owned) return;
+        staged.scene=owned;
+        if(v.clip>=0 && !playbackPose(&staged,v)) return;
+        *p=std::move(staged);
+        RETURN->v_int=1;
+    } catch(...) {}
+}
+
 CK_DLL_MFUN(model3d_play) {
     RETURN->v_int=0;
     try {
@@ -7046,6 +7188,10 @@ CK_DLL_QUERY(ModelIO) {
     if(modelOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,model3d_ctor);
     QUERY->add_dtor(QUERY,model3d_dtor);
+    QUERY->add_mfun(QUERY,model3d_save_scene,"int","saveScene");
+    QUERY->add_arg(QUERY,"string","path");
+    QUERY->add_mfun(QUERY,model3d_load_scene,"int","loadScene");
+    QUERY->add_arg(QUERY,"string","path");
     QUERY->add_mfun(QUERY,model3d_load,"int","load");
     QUERY->add_arg(QUERY,"string","path");
     QUERY->add_mfun(QUERY,model3d_save,"int","save");

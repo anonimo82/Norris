@@ -148,7 +148,7 @@ pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
 chugin(MediaTransport transport/MediaTransport.cpp json/MediaJSON.cpp)
-target_link_libraries(MediaTransport PRIVATE PkgConfig::GLIB PkgConfig::PNG PkgConfig::JPEG PkgConfig::WEBP)
+target_link_libraries(MediaTransport PRIVATE ZLIB::ZLIB PkgConfig::GLIB PkgConfig::PNG PkgConfig::JPEG PkgConfig::WEBP)
 
 if(WIN32)
   target_link_libraries(MediaTransport PRIVATE ws2_32)
