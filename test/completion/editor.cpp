@@ -1,4 +1,8 @@
 #include "mACompletion.h"
+#include "mADiagnostics.h"
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QTabWidget>
 #include "mAPreferencesWindow.h"
 #include "ZSettings.h"
 #include <QApplication>
@@ -11,6 +15,85 @@
 #include <QtTest/QTest>
 #include <QTemporaryDir>
 
+static void checkProblems(QTemporaryDir &home)
+{
+    QMainWindow window;
+    auto tabs = new QTabWidget;
+    window.setCentralWidget(tabs);
+    auto panel = new mADiagnostics(&window,tabs,window.menuBar()->addMenu("Window"));
+    auto list = panel->findChild<QTreeWidget *>("problemsList");
+    auto first = new QsciScintilla;
+    auto second = new QsciScintilla;
+    tabs->addTab(first,"main.ck");
+    tabs->addTab(second,"Library.ck");
+    QFile lib(home.filePath("Library.ck"));
+    if(!lib.open(QIODevice::WriteOnly)) qFatal("Cannot write test library");
+    lib.write("public class Library { fun void ping() {} }");
+    lib.close();
+    installCompletion(first,[&] { return home.filePath("main.ck"); },{},
+                      [&](QString path) { return path == lib.fileName() ? second : nullptr; });
+    installCompletion(second,[&] { return lib.fileName(); });
+    window.show();
+    window.activateWindow();
+    first->setFocus();
+    QTest::qWait(100);
+    QTest::keyClick(first,Qt::Key_M,Qt::ControlModifier | Qt::ShiftModifier);
+    if(!panel->isVisible()) qFatal("Problems shortcut did not show panel");
+    auto expect = [&](int n) {
+        if(!QTest::qWaitFor([&] { return list->topLevelItemCount() == n; },5000))
+            qFatal("Expected %d diagnostics, got %d",n,list->topLevelItemCount());
+    };
+    first->setText("// }\n(\n[\n<<< \"}\" >>>;");
+    second->setText("SinOsc osc;\nosc.freg(440);");
+    expect(3);
+    if(list->topLevelItem(0)->text(1)!="2" || list->topLevelItem(2)->text(2)!="5")
+        qFatal("Problem coordinates or order incorrect");
+    list->itemActivated(list->topLevelItem(1),0);
+    int line, col;
+    first->getCursorPosition(&line,&col);
+    if(line != 2) qFatal("Problem activation missed source");
+    QTest::keyClick(first,Qt::Key_F8);
+    if(tabs->currentWidget()!=second) qFatal("F8 missed second tab");
+    QTest::keyClick(second,Qt::Key_F8,Qt::ShiftModifier);
+    if(tabs->currentWidget()!=first) qFatal("Shift+F8 missed first tab");
+    if(list->topLevelItem(2)->text(4)!="freq") qFatal("Missing frequency suggestion");
+    list->setCurrentItem(list->topLevelItem(2));
+    list->setFocus();
+    QTest::keyClick(list,Qt::Key_Period,Qt::ControlModifier);
+    if(!second->text().contains("osc.freq(440)")) qFatal("Problem action did not fix the member");
+    expect(2);
+    second->undo();
+    if(!second->text().contains("osc.freg(440)")) qFatal("Fix not undoable");
+    second->setText("SinOcs tone;");
+    expect(3);
+    if(list->topLevelItem(2)->text(4)!="SinOsc") qFatal("Missing transposed type suggestion");
+    second->setCursorPosition(0,0);
+    QTest::keyClick(second,Qt::Key_Period,Qt::ControlModifier);
+    if(second->text()!="SinOsc tone;") qFatal("Editor shortcut did not fix type");
+    second->setText("int tone; int timeX; tonee++;");
+    expect(3);
+    if(list->topLevelItem(2)->text(4)!="tone") qFatal("Missing variable suggestion");
+    second->setText("int voiceA; int voiceB; voiceC++;");
+    expect(3);
+    if(!list->topLevelItem(2)->text(4).isEmpty()) qFatal("Ambiguous suggestion offered");
+    first->setText("@import \"Library.ck\"\nLibrary lib; lib.ping();");
+    second->setText("public class Library { fun void pong() {} }");
+    second->setModified(true);
+    expect(1);
+    if(!list->topLevelItem(0)->text(3).contains("ping")) qFatal("Unsaved import ignored");
+    second->setText("public class Library { fun void ping() {} }");
+    expect(0);
+    QTest::qWait(1200);
+    expect(0);
+    second->setText("1 => int broken; broken.missing();");
+    if(!QTest::qWaitFor([&] { return list->topLevelItemCount()>0; },5000))
+        qFatal("Missing second tab report");
+    tabs->removeTab(1);
+    delete second;
+    expect(0);
+    qInfo("Problems checks passed");
+}
+
 int main(int argc, char **argv)
 {
     if(argc == 2 && QByteArray(argv[1]) == "--completion-index") return writeCompletionIndex();
@@ -20,8 +103,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QString dir = app.arguments().value(1);
     ZSettings settings;
-    settings.set(mAPreferencesEnableChuGins, !dir.isEmpty());
+    settings.set(mAPreferencesEnableChuGins, !dir.isEmpty() && dir != "--problems-test");
     settings.set(mAPreferencesChuGinPaths, QStringList{dir});
+    checkProblems(home);
+    if(dir == "--problems-test") return 0;
     QsciScintilla editor, imported;
     QString destination;
     int targetLine = -1, targetColumn = -1;
@@ -131,6 +216,7 @@ int main(int argc, char **argv)
     save("Lead.ck", "public class Lead { fun void play() { missing(); } }");
     expectMark(0);
     QTest::keyClick(&editor, Qt::Key_F8);
+    if(destination != QFileInfo(file).canonicalFilePath() || targetLine != 0) qFatal("F8 missed imported source");
     if(!QToolTip::text().contains("Lead.ck")) qFatal("Lost dependency error location");
     save("Lead.ck", "@import \"Voice.ck\"\npublic class Lead { fun void play() {} }");
     type("@import \"Voice.ck\"\nVoice v; v", ".pl"); check(true);
@@ -144,7 +230,7 @@ int main(int argc, char **argv)
     if(!editor.SendScintilla(editor.SCI_INDICATORALLONFOR, 12)) qFatal("No diagnostic");
     QTest::keyClick(&editor, Qt::Key_F8);
     editor.getCursorPosition(&line, &col);
-    if(line != 1 || col != 0) qFatal("F8 missed error");
+    if(line != 1 || col != 2) qFatal("F8 missed error");
     editor.setText("SinOsc x;\nx.freq(220);");
     QTest::qWait(1250);
     if(editor.SendScintilla(editor.SCI_INDICATORALLONFOR, 12)) qFatal("Stale diagnostic");

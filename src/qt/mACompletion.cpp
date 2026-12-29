@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mACompletion.h"
+#include "mADiagnostics.h"
 #include "mACompletionContext.h"
 #include "chuck.h"
 #include "chuck_compile.h"
@@ -187,8 +188,8 @@ struct SourceGraph
     int cycleLine = 0;
     QString cyclePath;
 
-    SourceGraph(const QString &source, const QDir &directory, const QString &path)
-        : root(directory.canonicalPath())
+    SourceGraph(const QString &source, const QDir &directory, const QString &path, LookupEditor lookup = {})
+        : root(directory.canonicalPath()), lookup(lookup)
     {
         if(!path.isEmpty()) visiting.insert(QFileInfo(path).canonicalFilePath());
         main = visit(source, directory, 0);
@@ -196,6 +197,7 @@ struct SourceGraph
 
 private:
     QString root;
+    LookupEditor lookup;
     QSet<QString> visiting, visited;
     int remaining = 4*1024*1024;
     int importsLeft = 256;
@@ -254,7 +256,8 @@ private:
                 complete = false;
                 continue;
             }
-            auto bytes = file.read(limit+1);
+            auto open = lookup ? lookup(path) : nullptr;
+            auto bytes = open && open->isModified() ? open->text().toUtf8() : file.read(limit+1);
             if(bytes.size() > limit || file.error() != QFileDevice::NoError)
             {
                 complete = false;
@@ -351,10 +354,22 @@ class Completion : public QObject
     }
 
     std::unique_ptr<SourceGraph> graph;
+    QPointer<mADiagnostics> tracked;
 
     void refresh()
     {
-        graph.reset(new SourceGraph(editor->text(), directory(), filePath ? filePath() : QString()));
+        if(!tracked && panel())
+        {
+            tracked = panel();
+            tracked->track(editor,filePath);
+            connect(tracked,&mADiagnostics::sourceChanged,this,[this](const QString &path) {
+                if(!graph) return;
+                for(const auto &module : graph->modules)
+                    if(module.path == path) { changed(); break; }
+            });
+        }
+        graph.reset(new SourceGraph(editor->text(), directory(), filePath ? filePath() : QString(),
+                                    tracked ? lookupEditor : LookupEditor{}));
         auto key = requestFor(graph->native);
         QStringList watched;
         for(const auto &module : graph->modules) watched.append(module.path);
@@ -420,8 +435,31 @@ class Completion : public QObject
     QPointer<QProcess> checker;
     QFileSystemWatcher watcher;
     int indicator;
-    int errorLine = -1;
-    QString errorMessage;
+    QList<EditorDiagnostic> issues;
+    int currentIssue = -1;
+
+    mADiagnostics *panel() const
+    {
+        return editor->window()->findChild<mADiagnostics *>();
+    }
+
+    QString detail(const EditorDiagnostic &issue) const
+    {
+        if(!issue.replacement.isEmpty())
+            return issue.message + " — Did you mean " + issue.replacement + "? (Ctrl+.)";
+        if(issue.module.isEmpty()) return issue.message;
+        return QString("%1:%2:%3: %4").arg(issue.module).arg(issue.moduleLine+1)
+            .arg(issue.moduleColumn+1).arg(issue.message);
+    }
+
+    void publish()
+    {
+        if(auto dock = panel())
+            dock->publish(editor,issues,[this](const EditorDiagnostic &issue, bool fix) {
+                if(fix) applyFix(issue);
+                else reveal(issue);
+            });
+    }
 
     QDir directory() const
     {
@@ -451,11 +489,13 @@ class Completion : public QObject
         if(pos < 0) return;
         int line, column;
         editor->lineIndexFromPosition(pos, &line, &column);
-        if(!jump && line == errorLine)
-        {
-            QToolTip::showText(point, errorMessage.toHtmlEscaped(), editor);
-            return;
-        }
+        if(!jump)
+            for(const auto &issue : issues)
+                if(line == issue.line)
+                {
+                    QToolTip::showText(point,detail(issue).toHtmlEscaped(),editor);
+                    return;
+                }
         int start = editor->SendScintilla(Editor::SCI_WORDSTARTPOSITION, pos, 1L);
         int end = editor->SendScintilla(Editor::SCI_WORDENDPOSITION, pos, 1L);
         QString name = editor->text(start, end);
@@ -486,13 +526,50 @@ class Completion : public QObject
         }
     }
 
+    // The compiler stops at the first syntax error. Report independent
+    // unmatched delimiters together without compiling edited guesses.
+    bool checkDelimiters()
+    {
+        const QString opens = "([{", closes = ")]}";
+        auto code = codeOnly(graph->main);
+        QList<int> stack, unmatched;
+        for(int i = 0; i < code.size(); ++i)
+        {
+            if(opens.contains(code[i])) stack.append(i);
+            int kind = closes.indexOf(code[i]);
+            if(kind < 0) continue;
+            if(!stack.isEmpty() && code[stack.last()] == opens[kind]) stack.removeLast();
+            else unmatched.append(i);
+        }
+        unmatched.append(stack);
+        if(unmatched.isEmpty()) return false;
+        std::sort(unmatched.begin(),unmatched.end());
+        int line = 0, start = 0;
+        for(int at : unmatched.mid(0,100))
+        {
+            while(start < at)
+            {
+                int next = graph->main.indexOf('\n',start);
+                if(next < 0 || next >= at) break;
+                start = next+1;
+                ++line;
+            }
+            int column = graph->main.mid(start,at-start).toUtf8().size();
+            markError({line,column,QString("Unmatched '%1'").arg(code[at])});
+        }
+        publish();
+        return true;
+    }
+
     void check()
     {
         if(!diagnostics || debounce.isActive()) return;
         if(!graph || graph->main.size() > 1024*1024) return;
+        if(checkDelimiters()) return;
         if(graph->cycleLine)
         {
-            markError(graph->cycleLine-1, 0, "Circular import involving " + graph->cyclePath);
+            markError({graph->cycleLine-1, 0, "Circular import involving " + graph->cyclePath});
+            publish();
             return;
         }
         if(!graph->complete) return;
@@ -518,14 +595,27 @@ class Completion : public QObject
             if(pos < 0) return;
             auto result = QJsonDocument::fromJson(bytes.mid(pos+9).split('\n').first()).object();
             auto message = result.value("message").toString();
-            static const QRegularExpression location(R"(^<compiled.code>:(\d+):(\d+):\s*(.*))");
-            auto m = location.match(message);
-            if(!m.hasMatch()) return;
-            bool imported = result.contains("module");
-            int line = (imported ? result.value("line").toInt() : m.captured(1).toInt())-1;
-            QString detail = imported ? result.value("module").toString()+":"+m.captured(1)+":"+m.captured(2)+": "+m.captured(3)
-                                      : m.captured(3);
-            markError(line, imported ? 0 : m.captured(2).toInt()-1, detail);
+            static const QRegularExpression location(R"(^<compiled\.code>:(\d+):(\d+):[ \t]*(.*)$)",
+                                                     QRegularExpression::MultilineOption);
+            auto matches = location.globalMatch(message);
+            while(matches.hasNext())
+            {
+                auto m = matches.next();
+                EditorDiagnostic issue;
+                issue.message = m.captured(3).trimmed();
+                issue.line = m.captured(1).toInt()-1;
+                issue.column = m.captured(2).toInt()-1;
+                if(result.contains("module"))
+                {
+                    issue.module = result.value("module").toString();
+                    issue.moduleLine = issue.line;
+                    issue.moduleColumn = issue.column;
+                    issue.line = result.value("line").toInt()-1;
+                    issue.column = 0;
+                }
+                markError(issue);
+            }
+            publish();
         });
         QTimer::singleShot(10000, process, &QProcess::kill);
         process->start(QCoreApplication::applicationFilePath(), {"--completion-index"});
@@ -533,18 +623,101 @@ class Completion : public QObject
         process->closeWriteChannel();
     }
 
-    void markError(int line, int column, const QString &message)
+    // One insertion, deletion, substitution or adjacent transposition.
+    // Avoid ranking unrelated APIs when the spelling is ambiguous.
+    static bool nearName(QString a, QString b)
     {
+        if(a == b || qAbs(a.size()-b.size()) > 1) return false;
+        if(a.size() < b.size()) a.swap(b);
+        int i = 0;
+        while(i < b.size() && a[i] == b[i]) ++i;
+        if(a.size() > b.size()) return a.mid(i+1) == b.mid(i);
+        if(a.mid(i+1) == b.mid(i+1)) return true;
+        return i+1 < b.size() && a[i] == b[i+1] && a[i+1] == b[i] &&
+               a.mid(i+2) == b.mid(i+2);
+    }
+
+    void suggestFix(EditorDiagnostic &issue)
+    {
+        if(!issue.module.isEmpty() || issue.start < 0 || issue.length < 3) return;
+        static const QRegularExpression missing(
+            R"((?:has no member|undefined type|undefined variable) '([A-Za-z_]\w*)')");
+        auto match = missing.match(issue.message);
+        if(!match.hasMatch()) return;
+        QString name = match.captured(1);
+        if(editor->text(issue.start,issue.start+issue.length) != name) return;
+        auto prefix = editor->text(0,issue.start);
+        auto symbols = context(prefix.size());
+        QStringList candidates;
+        if(issue.message.contains("has no member"))
+        {
+            auto expr = receiver(prefix.section('\n',-1));
+            if(expr.isEmpty()) return;
+            candidates = symbols.options(expr).keys();
+        }
+        else if(issue.message.contains("undefined type")) candidates = symbols.types.keys();
+        else candidates = symbols.options({}).keys();
+
+        for(const auto &candidate : candidates)
+        {
+            if(!nearName(name,candidate)) continue;
+            if(!issue.replacement.isEmpty())
+            {
+                issue.replacement.clear();
+                return;
+            }
+            issue.replacement = candidate;
+        }
+    }
+
+    void applyFix(EditorDiagnostic issue)
+    {
+        if(editor->isReadOnly() || issue.replacement.isEmpty() || issue.start < 0) return;
+        QString original = editor->text(issue.start,issue.start+issue.length);
+        if(!issue.message.contains("'"+original+"'") || !nearName(original,issue.replacement)) return;
+        editor->beginUndoAction();
+        editor->SendScintilla(Editor::SCI_SETSEL,issue.start,long(issue.start+issue.length));
+        editor->replaceSelectedText(issue.replacement);
+        editor->endUndoAction();
+        editor->setFocus();
+    }
+
+    void fixAtCursor()
+    {
+        int line, column;
+        editor->getCursorPosition(&line,&column);
+        for(const auto &issue : issues)
+            if(issue.line == line && !issue.replacement.isEmpty())
+            {
+                applyFix(issue);
+                return;
+            }
+        QToolTip::showText(editor->mapToGlobal(QPoint(32,32)), "No unique correction on this line.",editor);
+    }
+
+    void markError(EditorDiagnostic issue)
+    {
+        int line = issue.line;
         if(line < 0 || line >= editor->lines()) return;
-        int start = editor->positionFromLineIndex(line, 0);
-        int length = editor->SendScintilla(Editor::SCI_GETLINEENDPOSITION, line) - start;
-        if(!length) return;
-        int at = start + qBound(0, column, length-1);
-        int end = editor->SendScintilla(Editor::SCI_WORDENDPOSITION, at, 1L);
-        errorLine = line;
-        errorMessage = message;
-        editor->SendScintilla(Editor::SCI_SETINDICATORCURRENT, indicator);
-        editor->SendScintilla(Editor::SCI_INDICATORFILLRANGE, at, long(qMax(1, end-at)));
+        if(!issues.isEmpty() && issues.last().line == line && issues.last().column == issue.column &&
+           issues.last().moduleLine == issue.moduleLine && issues.last().moduleColumn == issue.moduleColumn)
+        {
+            issues.last().message += " " + issue.message;
+            return;
+        }
+        int start = editor->positionFromLineIndex(line,0);
+        int length = editor->SendScintilla(Editor::SCI_GETLINEENDPOSITION,line) - start;
+        if(length > 0)
+        {
+            int at = start + qBound(0,issue.column,length-1);
+            int end = editor->SendScintilla(Editor::SCI_WORDENDPOSITION,at,1L);
+            issue.start = at;
+            issue.length = qMax(1,end-at);
+            editor->SendScintilla(Editor::SCI_SETINDICATORCURRENT,indicator);
+            editor->SendScintilla(Editor::SCI_INDICATORFILLRANGE,at,long(issue.length));
+        }
+        suggestFix(issue);
+        issues.append(issue);
     }
 
     void changed()
@@ -555,11 +728,13 @@ class Completion : public QObject
             checker->kill();
             checker = nullptr;
         }
-        if(errorLine >= 0)
+        if(!issues.isEmpty())
         {
             editor->SendScintilla(Editor::SCI_SETINDICATORCURRENT, indicator);
             editor->SendScintilla(Editor::SCI_INDICATORCLEARRANGE, 0UL, long(editor->length()));
-            errorLine = -1;
+            issues.clear();
+            currentIssue = -1;
+            publish();
             QToolTip::hideText();
         }
         debounce.start(300);
@@ -916,12 +1091,28 @@ class Completion : public QObject
         menu->popup(editor->mapToGlobal(QPoint(32,32)));
     }
 
-    void showError()
+    void reveal(const EditorDiagnostic &issue)
     {
-        if(errorLine < 0) return;
-        editor->setCursorPosition(errorLine, 0);
+        if(!issue.module.isEmpty() && openDefinition)
+        {
+            openDefinition(directory().absoluteFilePath(issue.module),issue.moduleLine,issue.moduleColumn);
+            QToolTip::showText(editor->mapToGlobal(QPoint(32,32)),detail(issue).toHtmlEscaped(),editor);
+            return;
+        }
+        if(issue.start >= 0) editor->SendScintilla(Editor::SCI_GOTOPOS,issue.start);
+        else editor->setCursorPosition(issue.line,0);
         editor->ensureCursorVisible();
-        QToolTip::showText(editor->mapToGlobal(QPoint(32,32)), errorMessage, editor);
+        editor->setFocus();
+        QToolTip::showText(editor->mapToGlobal(QPoint(32,32)),detail(issue).toHtmlEscaped(),editor);
+    }
+
+    void showError(int direction)
+    {
+        if(auto dock = panel()) return dock->moveBy(direction);
+        if(issues.isEmpty()) return;
+        if(currentIssue < 0) currentIssue = direction > 0 ? -1 : 0;
+        currentIssue = (currentIssue+direction+issues.size()) % issues.size();
+        reveal(issues[currentIssue]);
     }
 
     void setupActions()
@@ -942,7 +1133,9 @@ class Completion : public QObject
         add("Document Symbols", QKeySequence("Ctrl+Shift+O"), [this] { navigate(false); });
         add("Rename Symbol", Qt::Key_F2, [this] { renameSymbol(); });
         add("Find References", QKeySequence("Shift+F12"), [this] { navigate(true); });
-        add("Show Compiler Error", Qt::Key_F8, [this] { showError(); });
+        add("Apply Suggested Correction", QKeySequence("Ctrl+."), [this] { fixAtCursor(); });
+        add("Next Problem", Qt::Key_F8, [this] { showError(1); });
+        add("Previous Problem", QKeySequence("Shift+F8"), [this] { showError(-1); });
         editor->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(editor, &Editor::customContextMenuRequested, this, [this, actions](QPoint point) {
             auto menu = editor->createStandardContextMenu();
@@ -983,6 +1176,21 @@ class Completion : public QObject
     }
 
 public:
+    ~Completion() override
+    {
+        // A tab can close during indexing or compilation. Disconnect callbacks
+        // before terminating workers so they cannot touch a closing editor.
+        for(auto process : findChildren<QProcess *>(QString(),Qt::FindDirectChildrenOnly))
+        {
+            process->disconnect(this);
+            if(process->state() != QProcess::NotRunning)
+            {
+                process->kill();
+                process->waitForFinished(1000);
+            }
+        }
+    }
+
     Completion(Editor *edit, std::function<QString()> path, OpenDefinition open, LookupEditor lookup)
         : QObject(edit), editor(edit), filePath(path), openDefinition(open), lookupEditor(lookup)
     {

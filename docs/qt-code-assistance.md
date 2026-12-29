@@ -31,11 +31,32 @@ Right-click the editor to see the available commands. Shortcuts apply while the 
 | Ctrl+Shift+O | List classes, functions and methods in source order. Choose one to jump to it. |
 | Shift+F12 | Find scoped references or inspect text matches for an unresolved name. |
 | F2 | Rename a variable or parameter, or preview a class, function or member rename. |
-| F8 | Move to the first reported compiler error and display its message. |
+| Ctrl+Shift+M | Show or hide the Problems panel. |
+| F8 / Shift+F8 | Visit the next or previous problem. |
+| Ctrl+. | Apply the suggested replacement on the current line or selected problem. |
 
 Hover over a recognized name for its declared type, signatures or documentation supplied by ChucK or the plugin. Some APIs supply no description.
 
 Under **Code Assistance**, you can switch **Live Diagnostics** off or enable **Insert Parentheses on Completion**. Both settings apply to the current editor until you close it. Parenthesis insertion defaults to off. When enabled, accepting a callable name inserts an empty pair and places the cursor inside it. **Insert Snippet** provides an oscillator, a time loop and a function. A snippet replaces the current selection and can be undone in one step.
+
+## Problems panel
+
+Open **Window → Problems** or press **Ctrl+Shift+M**. The panel groups results in tab order and shows the document, line, column, message and suggested replacement. Line and column numbers start at one. When a dependency fails, the document column shows the importing tab and the module path. Double-click a row or press Enter to visit the reported location. **F8** and **Shift+F8** wrap across open tabs.
+
+Try the following example in one tab.
+
+```chuck
+SinOsc osc;
+osc.freg(440);
+```
+
+Open another tab and type `SinOcs tone;`. After a short pause, the panel should show both mistakes. Select the first row and press **Ctrl+.** to replace `freg` with `freq`. You can also right-click the row and choose **Apply Suggested Correction**, or use the shortcut on the marked line in the editor. Each replacement is one undoable edit. Corrections never save the file.
+
+The editor looks for a unique candidate within one insertion, deletion, substitution or adjacent transposition of an unknown type, variable or member name. Identifiers shorter than three characters, ambiguous matches and errors in dependencies viewed from the importing tab receive no automatic suggestion. Visit the dependency itself to see its own suggestions. Check the proposed name before applying it.
+
+Editing a document clears its old results immediately. Live diagnostics also recheck importing documents when an open dependency changes. Closing a tab removes its results. Disable **Live Diagnostics** in the editor context menu to stop checks for one tab. Hiding the panel leaves checking enabled.
+
+The editor can report up to 100 unmatched parentheses, brackets and braces together. It ignores delimiters in comments and quoted literals. Once delimiters balance, it displays the locations returned by the compiler, combining related messages at a single location. The compiler can stop after its first blocking error in each document. Fixing that error may reveal more on the next check.
 
 ## Find references and rename
 
@@ -59,7 +80,7 @@ Start in the document that imports the other files. **Shift+F12** searches the c
 With the three files in [Navigate a dependency chain](#navigate-a-dependency-chain), place the caret on `play` in `main.ck` and press **F2**. Enter `playNote`. Check the preview for the call in `main.ck` and the declaration in `Lead.ck`. Cancel to leave the text untouched or accept to edit the affected tabs. Renaming a class leaves filenames and quoted import paths intact.
 
 * Save imported documents before starting. The search uses their saved contents and the active editor buffer. If an affected tab is unavailable, read-only or differs from the preview snapshot, the operation stops before applying edits. Some tabs may already have opened.
-* Changes remain unsaved. Review and save each affected tab. Until you save the dependencies, live diagnostics may still use the old names. To revert the operation, undo once in each changed tab.
+* Changes remain unsaved. Review and save each affected tab. Save each edited dependency before running the program. To revert the operation, undo once in each changed tab.
 * Overloads declared by the same owner are renamed together. Inherited calls can resolve to the base declaration. Overrides are separate symbols. Check overrides and callers outside the import tree manually.
 * The editor rejects invalid identifiers, common reserved names, known types and names already used in affected documents. This conservative check may reject a name used in an unrelated scope.
 * Resolution uses the editor outline. Complex receivers, shadowing, ambiguous declarations and incomplete imports can lead to missing or incorrect matches. Review the preview before applying edits. Native plugin symbols do not have editable ChucK source declarations.
@@ -78,7 +99,7 @@ AudioIO.channels("example.wav") => int channels;
 Type the opening quote after `@import` for filenames. Both `"AudioIO"` and `"AudioIO.chug"` work for indexing. After a short pause, type `AudioIO.` to see its static methods. The example needs a real audio file only if you execute it.
 
 * ChucK loads its system plugins and individually configured native files when indexing is enabled. Quoted native imports are matched against configured user and package directories. The filename menu lists immediate directory entries.
-* For local source imports, save your document next to a file such as `Lead.ck` that defines `public class Lead`. After `@import "Lead.ck"`, type `Lead synth;` and then `synth.`. The editor follows quoted local imports recursively, relative to each importing file. Unsaved documents use the working directory. Save imported files to refresh their symbols and diagnostics.
+* For local source imports, save your document next to a file such as `Lead.ck` that defines `public class Lead`. After `@import "Lead.ck"`, type `Lead synth;` and then `synth.`. The editor follows quoted local imports recursively, relative to each importing file. Unsaved documents use the working directory. The Qt editor reads unsaved edits from a uniquely open, writable dependency tab for completion and live diagnostics. Rename previews still use saved dependencies.
 
 ### Navigate a dependency chain
 
@@ -106,7 +127,7 @@ Voice v;
 v.play();
 ```
 
-Press F12 on `Voice` in the declaration to open `Voice.ck`, or on `play` to open its definition in `Lead.ck`. The editor reuses an existing tab and preserves unsaved edits. The target position comes from the saved file, so an unsaved change can shift the destination. Lockdown mode prevents opening another file through this command.
+Press F12 on `Voice` in the declaration to open `Voice.ck`, or on `play` to open its definition in `Lead.ck`. The editor reuses an existing tab and preserves unsaved edits. Allow a short pause after edits for the dependency snapshot to update. Lockdown mode prevents opening another file through this command.
 
 Try replacing `play` with `missing` in the call. The compiler marks the error in `main.ck`. If a dependency itself has an error, the editor marks the corresponding import line in `main.ck`. Press F8 to see the dependency path and location. A circular dependency also marks the import line.
 
@@ -142,14 +163,15 @@ For class arguments, the editor tries exact matches, numeric promotion, base cla
 
 The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. Inference is bounded to 24 nesting levels. It can miss declarations in complex control flow, calls spanning several lines, arithmetic expressions and conversions involving arrays. The editor uses declared return types and leaves argument validation to the compiler. The editor does not model the live VM or infer all valid ChucK connections.
 
-Live diagnostics report one source location at a time. Checks skip buffers over 1 MiB and imports that cannot be handled by the isolated compiler, such as unresolved native modules. A literal `@import` inside a string can also suppress the check. A missing underline does not guarantee a successful build. Code depending on other running shreds may produce a diagnostic in isolation. Use the VM and Console Monitor to verify execution.
+Compiler checks skip buffers over 1 MiB and imports that cannot be handled by the isolated compiler, such as unresolved native modules. A literal `@import` inside a string can also suppress the check. A missing underline does not guarantee a successful build. Code depending on other running shreds may produce a diagnostic in isolation. Use the VM and Console Monitor to verify execution.
 
 ## Implementation and tests
 
+* `src/qt/mADiagnostics.cpp` maintains the dock, tab reports, navigation and dependency notifications. The editor validates each suggested replacement before applying it.
 * `src/qt/mACompletion.cpp` uses ChucK namespaces, function signatures and documentation to build an API index. The editor keeps up to 16 indexes in memory. A 300 ms debounce groups edits. Scans time out after 15 seconds and fall back to built-in types on worker failure.
 * `src/qt/mACompletionContext.h` builds an outline from masked source text, preserving offsets for navigation. It tolerates incomplete input. The compiler remains responsible for type checking.
-* `src/qt/main.cpp` dispatches the internal `--completion-index` worker before GUI startup. The worker receives a JSON request via standard input. For diagnostics the editor waits 850 ms, removes recognized directives while preserving source line numbers and sends the saved source snapshots in dependency order. The worker calls `importCode()` for the dependencies and `compileCode()` for the document without running the resulting code. It rejects any remaining import directive. Checks time out after 10 seconds. New edits invalidate pending checks.
-* `test/completion/editor.cpp` exercises QScintilla offscreen with temporary preferences, including inherited definition targets, dependency diagnostics, file changes, cycles, scoped references, rename conflicts, overload groups, cross-file preview cancellation, modified target protection and per-tab undo. The Linux target requires Qt 6 Test and the normal build dependencies.
+* `src/qt/main.cpp` dispatches the internal `--completion-index` worker before GUI startup. The worker receives a JSON request via standard input. For diagnostics the editor waits 850 ms, removes recognized directives while preserving source line numbers and sends the current source snapshots in dependency order. The worker calls `importCode()` for the dependencies and `compileCode()` for the document without running the resulting code. It rejects any remaining import directive. Checks time out after 10 seconds. New edits invalidate pending checks.
+* `test/completion/editor.cpp` exercises QScintilla offscreen with temporary preferences, including inherited definition targets, dependency diagnostics, file changes, cycles, scoped references, rename conflicts, overload groups, cross-file preview cancellation, modified target protection per-tab undo, multi-tab diagnostics, unsaved dependency updates, navigation and suggested corrections. The Linux target requires Qt 6 Test and the normal build dependencies.
 
 Run from the repository root with Qt 6 qmake available.
 

@@ -31,6 +31,7 @@ U.S.A.
 #include "ZSettings.h"
 
 #include "mAMainWindow.h"
+#include "mADiagnostics.h"
 #include "ui_mAMainWindow.h"
 
 #include "madocumentview.h"
@@ -60,6 +61,7 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
     ma(new miniAudicle)
 {
     ui->setupUi(this);
+    new mADiagnostics(this,ui->tabWidget,ui->menuWindow);
     
     setlocale(LC_ALL, "C");
 
