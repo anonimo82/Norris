@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mACompletion.h"
+#include "mADebugSession.h"
 #include "mADiagnostics.h"
 #include "mAVMContext.h"
 #include "mACompletionContext.h"
@@ -359,6 +360,7 @@ QByteArray requestFor(const QStringList &imports, QStringList *directories = nul
 class Completion : public QObject
 {
     Editor *editor;
+    mADebugSession *debug = nullptr;
     QTimer debounce;
     QByteArray current;
     QJsonObject index;
@@ -790,6 +792,7 @@ class Completion : public QObject
 
     void changed()
     {
+        if(debug) debug->stop();
         pendingPosition = -1;
         if(checker)
         {
@@ -1262,6 +1265,35 @@ class Completion : public QObject
         add("Apply Suggested Correction", QKeySequence("Ctrl+."), [this] { fixAtCursor(); });
         add("Next Problem", Qt::Key_F8, [this] { showError(1); });
         add("Previous Problem", QKeySequence("Shift+F8"), [this] { showError(-1); });
+        if(QFileInfo(QCoreApplication::applicationDirPath()+"/ma-debug").isExecutable())
+        {
+            debug = new mADebugSession(editor,openDefinition);
+            add("Toggle Breakpoint", Qt::Key_F9, [this] { debug->toggle(); });
+            add("Debug / Continue", Qt::Key_F5, [this] {
+                if(debug->active()) return debug->resume();
+                auto path = filePath ? filePath() : QString();
+                SourceGraph snapshot(editor->text(),directory(),path,lookupEditor);
+                if(!snapshot.complete || !snapshot.native.isEmpty())
+                {
+                    QToolTip::showText(editor->mapToGlobal(QPoint(32,32)),
+                        "Debugging requires resolved local ChucK imports and no native modules.",editor);
+                    return;
+                }
+                QJsonArray modules;
+                for(const auto &module : snapshot.modules)
+                    modules.append(QJsonObject{{"id",module.path},{"code",module.code}});
+                debug->start({{"main",QJsonObject{{"id",path.isEmpty() ? "untitled" : path},
+                                                  {"code",snapshot.main}}},{"modules",modules}});
+            });
+            add("Step Into", Qt::Key_F11, [this] { debug->resume("into"); });
+            add("Step Over", Qt::Key_F10, [this] { debug->resume("over"); });
+            add("Step Out", QKeySequence("Shift+F11"), [this] { debug->resume("out"); });
+            add("Debug Shreds", QKeySequence("Ctrl+Alt+J"), [this] { debug->showShreds(); });
+            add("Debug Variables", QKeySequence("Ctrl+Alt+V"), [this] { debug->showVariables(); });
+            add("Call Stack", QKeySequence("Ctrl+Alt+K"), [this] { debug->showStack(); });
+            add("Pause Debug VM", Qt::Key_F6, [this] { debug->pause(); });
+            add("Stop Debug VM", QKeySequence("Shift+F5"), [this] { debug->stop(); });
+        }
         editor->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(editor, &Editor::customContextMenuRequested, this, [this, actions](QPoint point) {
             auto menu = editor->createStandardContextMenu();

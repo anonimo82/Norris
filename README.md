@@ -28,6 +28,10 @@ With the VM running, the editor also suggests public classes and shared globals.
 
 See the [Qt code assistance guide](docs/qt-code-assistance.md) for native plugin and local source imports, examples, limitations, implementation notes and Linux tests. Configure only trusted plugins. Background indexing and diagnostics can load native code with your user permissions.
 
+### Experimental Qt debugger on Linux
+
+Run `make linux-debug` from `src` to build the editor and its separate debug worker. Press **F9** to toggle a breakpoint, **F5** to run or continue, **F6** to pause and **Shift+F5** to stop. While paused, use **Ctrl+Alt+J** to select a shred, **Ctrl+Alt+K** for the call stack and **Ctrl+Alt+V** for variables. Debugging runs trusted code silently with your user permissions. See the [debugger guide](docs/qt-debugger-design.md) for a walkthrough and current limitations.
+
 ### macOS (Cocoa)
 By default, miniAudicle on macOS builds with **Cocoa** for windowing and graphical user interfaces.
 

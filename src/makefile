@@ -124,3 +124,9 @@ ppa-upload:
 ppa-clean: 
 	cd ..; debian/rules clean
 
+
+.PHONY: linux-debug
+linux-debug: makefile.qt-linux
+	+$(MAKE) -f $<
+	+$(MAKE) -f ../test/completion/Makefile qt-build/ma-debug
+	cp qt-build/ma-debug ma-debug

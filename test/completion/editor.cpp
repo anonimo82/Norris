@@ -1,6 +1,7 @@
 #include "mACompletion.h"
 #include "mADiagnostics.h"
 #include <QMainWindow>
+#include <QProcess>
 #include <QMenuBar>
 #include <QTabWidget>
 #include "mAPreferencesWindow.h"
@@ -122,6 +123,109 @@ int main(int argc, char **argv)
     ZSettings settings;
     settings.set(mAPreferencesEnableChuGins, !dir.isEmpty() && dir != "--problems-test");
     settings.set(mAPreferencesChuGinPaths, QStringList{dir});
+    if(dir == "--debug-test")
+    {
+        QsciScintilla view;
+        installCompletion(&view);
+        view.show();
+        view.setFocus();
+        QTest::qWait(100);
+        view.setText("repeat(2) {\n  1::ms => now;\n}");
+        view.setCursorPosition(1,0);
+        QTest::keyClick(&view,Qt::Key_F9);
+        auto point = view.markersAtLine(1);
+        if(!point) qFatal("Breakpoint missing");
+        auto waitForStop = [&] {
+            if(!QTest::qWaitFor([&] { return (view.markersAtLine(1) & ~point)!=0; },4000))
+                qFatal("Missing stop arrow");
+        };
+        QTest::keyClick(&view,Qt::Key_F5);
+        waitForStop();
+        QTest::keyClick(&view,Qt::Key_F5);
+        waitForStop();
+        QTest::keyClick(&view,Qt::Key_F5,Qt::ShiftModifier);
+        if(!QTest::qWaitFor([&] { return view.markersAtLine(1)==point; },2000))
+            qFatal("Stop did not clear the arrow");
+        QTest::keyClick(&view,Qt::Key_F5);
+        waitForStop();
+        view.append("\n// stale");
+        if(!QTest::qWaitFor([&] { return view.markersAtLine(1)==point; },2000))
+            qFatal("Editing did not invalidate the paused session");
+        view.setText("fun void tick(int n) {\n  n++;\n  int x;\n}\ntick(41);\nint y;");
+        view.markerDeleteAll();
+        view.setCursorPosition(4,0);
+        QTest::keyClick(&view,Qt::Key_F9);
+        QTest::keyClick(&view,Qt::Key_F5);
+        auto at = [&](int row) {
+            if(!QTest::qWaitFor([&] { return (view.markersAtLine(row) & ~point)!=0; },4000))
+                qFatal("Missing step at row %d",row);
+        };
+        at(4);
+        QTest::keyClick(&view,Qt::Key_F11);
+        at(1);
+        QTest::keyClick(&view,Qt::Key_K,Qt::ControlModifier|Qt::AltModifier);
+        auto stack = view.findChild<QMenu *>("debugCallStack");
+        if(!stack || stack->actions().size()!=3 || !stack->actions()[1]->text().contains("tick"))
+            qFatal("Missing call stack");
+        stack->actions().last()->trigger();
+        stack->close();
+        int line, column;
+        view.getCursorPosition(&line,&column);
+        if(line!=4) qFatal("Wrong caller position");
+        view.activateWindow();
+        view.setFocus();
+        QTest::qWait(50);
+        QTest::keyClick(&view,Qt::Key_V,Qt::ControlModifier|Qt::AltModifier);
+        auto variables = view.findChild<QTreeWidget *>("debugVariables");
+        if(!variables || !variables->isVisible() || variables->topLevelItemCount()!=1 ||
+           variables->topLevelItem(0)->text(0)!="n" || variables->topLevelItem(0)->text(2)!="41")
+            qFatal("Missing argument in inspector");
+        view.activateWindow();
+        view.setFocus();
+        QTest::qWait(50);
+        QTest::keyClick(&view,Qt::Key_F10);
+        at(2);
+        if(variables->topLevelItem(0)->text(2)!="42") qFatal("Stale inspector after stepping");
+        QTest::keyClick(&view,Qt::Key_F11,Qt::ShiftModifier);
+        at(5);
+        QTest::keyClick(&view,Qt::Key_F5);
+        if(!QTest::qWaitFor([&] { return view.markersAtLine(5)==0; },2000))
+            qFatal("Arrow remained after program exit");
+        if(!QTest::qWaitFor([&] { return !variables->isVisible(); },2000))
+            qFatal("Inspector still visible after exit");
+        view.setText("Event go;\nfun void child(){\ngo => now;\nint x;\n}\n"
+                     "spork ~ child();\nme.yield();\ngo.signal();\n2::ms => now;");
+        view.markerDeleteAll();
+        view.setCursorPosition(7,0);
+        QTest::keyClick(&view,Qt::Key_F9);
+        QTest::keyClick(&view,Qt::Key_F5);
+        at(7);
+        QTest::keyClick(&view,Qt::Key_J,Qt::ControlModifier|Qt::AltModifier);
+        auto shreds = view.findChild<QMenu *>("debugShreds");
+        if(!shreds || shreds->actions().size()!=3) qFatal("Missing debug shreds");
+        for(auto action : shreds->actions())
+            if(action->text().contains("Event wait")) action->trigger();
+        shreds->close();
+        if(!QTest::qWaitFor([&] { return view.markersAtLine(7)==point; },2000))
+            qFatal("Child selection retained parent's execution arrow");
+        view.activateWindow();
+        view.setFocus();
+        QTest::qWait(50);
+        QTest::keyClick(&view,Qt::Key_F11);
+        at(3);
+        auto worker = view.findChild<QProcess *>("debugWorker");
+        if(!worker || !worker->processId()) qFatal("Missing worker");
+        worker->kill();
+        if(!QTest::qWaitFor([&] { return view.markersAtLine(3)==0; },2000))
+            qFatal("Worker crash left a stale arrow");
+        QTest::keyClick(&view,Qt::Key_F5);
+        at(7);
+        QTest::keyClick(&view,Qt::Key_F5,Qt::ShiftModifier);
+        if(!QTest::qWaitFor([&] { return worker->state()==QProcess::NotRunning; },2000))
+            qFatal("Worker did not stop after restart");
+        qInfo("Editor debug controls passed");
+        return 0;
+    }
     checkProblems(home);
     if(dir == "--problems-test") return 0;
     QsciScintilla editor, imported;

@@ -324,7 +324,7 @@ HEADERS  += qt/mAMainWindow.h \
     qt/mASocketManager.h \
     qt/mAVMContext.h \
     qt/mADiagnostics.h \
-    qt/mACompletion.h qt/mACompletionContext.h \
+    qt/mACompletion.h qt/mACompletionContext.h qt/mADebugSession.h \
     qt/madocumentview.h \
     qt/ZSettings.h \
     qt/miniAudicle_pc.h \

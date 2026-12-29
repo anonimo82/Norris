@@ -32,3 +32,9 @@ installer/windows/chuck.exe
 installer/windows/miniAudicle.exe
 
 build-miniAudicle-*
+
+src/qt-build/ma-debug
+src/qt-build/debug-emitter.cpp
+src/qt-build/debug-vm.cpp
+src/ma-debug
+src/qt-build/debug-calls.cpp
