@@ -5,3 +5,8 @@ include makefile.qt-linux
 check-completion: $(OBJECTS)
 	$(CXX) $(CXXFLAGS) $(INCPATH) ../test/completion/editor.cpp $(filter-out qt-build/main.o,$(OBJECTS)) $(LIBS) -lQt6Test -o qt-build/check-completion
 	QT_QPA_PLATFORM=offscreen qt-build/check-completion "$(CHUGIN_DIR)"
+
+.PHONY: check-runtime
+check-runtime: $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $(INCPATH) ../test/completion/runtime.cpp $(filter-out qt-build/main.o,$(OBJECTS)) $(LIBS) -lQt6Test -o qt-build/check-runtime
+	QT_QPA_PLATFORM=offscreen qt-build/check-runtime

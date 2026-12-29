@@ -47,6 +47,7 @@ class CompletionContext
     QHash<QString, QString> variables;
     QHash<QString, int> locations;
     QJsonObject functions;
+    QHash<QString,QString> liveGlobals;
     QHash<QString, QPair<QString,int>> external;
     QString owner;
 
@@ -88,6 +89,11 @@ public:
     QJsonObject types;
     QMap<int, QString> outline;
     explicit CompletionContext(const QJsonObject &api) : types(api) {}
+    void setGlobals(const QHash<QString,QString> &values)
+    {
+        liveGlobals = values;
+        variables = values;
+    }
 
     // Parse public classes from a local imported .ck file or the entire
     // current buffer. Only scopes containing the cursor contribute locals.
@@ -483,6 +489,38 @@ public:
         return type;
     }
 
+    // Match the compiler's nonzero source-output / destination-input test.
+    // User subclasses inherit their nearest known UGen channel information.
+    int channels(QString type, const QString &direction) const
+    {
+        QSet<QString> seen;
+        while(types.contains(type) && !seen.contains(type))
+        {
+            seen.insert(type);
+            auto info = types.value(type).toObject();
+            if(info.contains(direction)) return info.value(direction).toInt();
+            type = info.value("parent").toString();
+        }
+        return 0;
+    }
+
+    bool connectionTargets(const QString &source, bool disconnect, QStringList &names) const
+    {
+        bool shared;
+        QString type = resolve(source,shared);
+        if(shared || source == "blackhole" || !channels(type,"outputs")) return false;
+        for(auto it = variables.cbegin(); it != variables.cend(); ++it)
+        {
+            if(it.key() == source || it.key() == "adc") continue;
+            if(channels(it.value(),"inputs")) names.append(it.key());
+        }
+        if(!disconnect)
+            for(auto it = types.constBegin(); it != types.constEnd(); ++it)
+                if(it.key() != "ADC" && it.key() != "DAC" && channels(it.key(),"inputs"))
+                    names.append(it.key());
+        return true;
+    }
+
     QJsonObject options(const QString &expression) const
     {
         if(!expression.isEmpty())
@@ -524,7 +562,11 @@ public:
 
     QString description(const QString &expr, const QString &name) const
     {
-        if(expr.isEmpty() && variables.contains(name)) return variables.value(name)+" "+name;
+        if(expr.isEmpty() && variables.contains(name))
+        {
+            QString prefix = liveGlobals.contains(name) && !locations.contains(name) ? "VM global: " : "";
+            return prefix+variables.value(name)+" "+name;
+        }
         QStringList lines;
         for(auto tip : options(expr).value(name).toArray()) lines.append(tip.toString());
         bool shared;

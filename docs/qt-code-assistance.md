@@ -159,14 +159,44 @@ Type `pick(mixHz(1, 2)).` or `voice.` to see oscillator members. The editor uses
 
 For class arguments, the editor tries exact matches, numeric promotion, base classes, then base classes with numeric promotion. When several base classes match in the same pass, the smallest total inheritance distance wins. For example, if `Leaf` extends `Child` and `Child` extends `Parent`, passing a `Leaf` selects the `Child` overload over the `Parent` overload.
 
+## Using the running VM
+
+Start the virtual machine and add the following silent program in one document.
+
+```chuck
+public class LiveVoice
+{
+    fun void triggerNote() {}
+}
+global SinOsc liveOsc;
+int privateNumber;
+1::minute => now;
+```
+
+Open a second document in the same window. Type `LiveVoi` or `LiveVoice v; v.` to see the public class and its method. Type `liveOsc.` for the shared oscillator's members. The editor uses the type from the running VM, while a declaration in the current scope takes precedence. The first shred's ordinary local variable `privateNumber` remains private. To use a shared variable in executable ChucK code, declare it with the same global type and name in each document that accesses it.
+
+The status bar shows the sample rate, VM time in seconds and active shred count. Hover over the VM button to inspect up to twelve shred IDs, names and ages and twelve shared global names and types. Click it to open the full Virtual Machine Monitor. The time display follows ChucK time and can differ from wall-clock time.
+
+* Adding or replacing code through miniAudicle refreshes the compiler snapshot. The editor also requests global names and types when the active shred IDs change. Updates arrive asynchronously through the existing VM monitor.
+* Ending a shred does not necessarily unload its public classes or globals. **Clear Virtual Machine** resets the user namespace. Stopping the VM discards the runtime snapshot and leaves document and plugin completion available.
+* The isolated diagnostic compiler cannot see live declarations. A matching live name can be identified in the diagnostic, but the live VM is the authority for code that relies on other shreds. Runtime completion provides metadata, not current variable values, stack frames or a debugger.
+* Class changes made entirely outside the editor, for example by code loaded through `Machine`, may need a subsequent successful editor compilation before they appear. Global snapshots hold up to 512 entries with names and type names shorter than 256 bytes.
+
+## Connecting UGens
+
+In a new document, declare `SinOsc osc; Gain mixer; Event ready;`. Type `osc => ` to see compatible UGen instances such as `mixer`, new UGen declaration types such as `Gain`, and output destinations such as `dac`. The event is excluded. Try `osc =< ` or `osc !=> ` for disconnection candidates. These lists only offer existing instances. The feature also works with the VM stopped.
+
+Suggestions follow declared channel metadata. A source must have output channels and a destination must have input channels. The editor omits the source itself and `adc` as a destination. It does not inspect actual patch cables, validate feedback paths or predict every array and multichannel connection. Normal completion remains available for non-audio assignments.
+
 ## Limits
 
-The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. Inference is bounded to 24 nesting levels. It can miss declarations in complex control flow, calls spanning several lines, arithmetic expressions and conversions involving arrays. The editor uses declared return types and leaves argument validation to the compiler. The editor does not model the live VM or infer all valid ChucK connections.
+The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. Inference is bounded to 24 nesting levels. It can miss declarations in complex control flow, calls spanning several lines, arithmetic expressions and conversions involving arrays. The editor uses declared return types and leaves argument validation to the compiler.
 
 Compiler checks skip buffers over 1 MiB and imports that cannot be handled by the isolated compiler, such as unresolved native modules. A literal `@import` inside a string can also suppress the check. A missing underline does not guarantee a successful build. Code depending on other running shreds may produce a diagnostic in isolation. Use the VM and Console Monitor to verify execution.
 
 ## Implementation and tests
 
+* `src/qt/mAVMContext.cpp` collects type information on the host thread. The asynchronous globals callback copies bounded names and types into preallocated storage. The UI consumes completed snapshots and never retains pointers to compiler types.
 * `src/qt/mADiagnostics.cpp` maintains the dock, tab reports, navigation and dependency notifications. The editor validates each suggested replacement before applying it.
 * `src/qt/mACompletion.cpp` uses ChucK namespaces, function signatures and documentation to build an API index. The editor keeps up to 16 indexes in memory. A 300 ms debounce groups edits. Scans time out after 15 seconds and fall back to built-in types on worker failure.
 * `src/qt/mACompletionContext.h` builds an outline from masked source text, preserving offsets for navigation. It tolerates incomplete input. The compiler remains responsible for type checking.
@@ -178,9 +208,10 @@ Run from the repository root with Qt 6 qmake available.
 ```sh
 cd src
 make linux
+make -f ../test/completion/Makefile check-runtime
 make -f ../test/completion/Makefile check-completion
 make -f ../test/completion/Makefile check-completion \
   CHUGIN_DIR="$(realpath ../../chuck/build/multimedia-linux/install/chugins)"
 ```
 
-The last command additionally tests AudioIO. For a manual check, run `./miniAudicle` from `src`, try the examples above and confirm the Console Monitor receives no output from the document until you explicitly run it.
+The runtime test drives an embedded ChucK VM using in-memory audio buffers and an offscreen Qt editor. It requires no sound device. The last command additionally tests AudioIO. For a manual check, run `./miniAudicle` from `src`, try the examples above and confirm the Console Monitor receives no output from the document until you explicitly run it.

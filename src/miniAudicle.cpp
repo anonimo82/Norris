@@ -224,6 +224,8 @@ t_OTF_RESULT miniAudicle::run_code( string & code, string & name,
         return last_result[docid].result;
     }
     
+    if( on_symbols_changed ) on_symbols_changed( m_chuck );
+
     // allocate the VM message struct
     Chuck_Msg * msg = new Chuck_Msg;
 
@@ -289,6 +291,8 @@ t_OTF_RESULT miniAudicle::replace_code( string & code, string & name,
         return last_result[docid].result;
     }
     
+    if( on_symbols_changed ) on_symbols_changed( m_chuck );
+
     Chuck_Msg * msg = new Chuck_Msg;
 
     msg->code = compiler->output();
@@ -744,6 +748,13 @@ t_CKBOOL miniAudicle::process_reply()
                 
             break;
             
+        case CK_MSG_CLEARVM:
+            // Clear has no shred ID. Receipt confirms the reset completed.
+            last_result[docid].result = OTF_SUCCESS;
+            last_result[docid].output = "";
+            if( on_symbols_changed ) on_symbols_changed( m_chuck );
+            break;
+
         case CK_MSG_REMOVEALL:
             if( msg->replyA == 0 )
             {
@@ -1131,6 +1142,7 @@ t_CKBOOL miniAudicle::start_vm()
 
     // set flag
     vm_on = TRUE;
+    if( on_symbols_changed ) on_symbols_changed( m_chuck );
     // pop
     EM_poplog();
     // restore log level
@@ -1184,6 +1196,7 @@ t_CKBOOL miniAudicle::stop_vm()
 
     // set flag to false
     vm_on = FALSE;
+    if( on_symbols_changed ) on_symbols_changed( NULL );
 
     return TRUE;
 }

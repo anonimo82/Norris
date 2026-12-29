@@ -41,6 +41,7 @@ U.S.A.
 #endif // __CHIP_MODE__
 
 #include <map>
+#include <functional>
 #include <string>
 #include <vector>
 #include <queue>
@@ -141,8 +142,8 @@ public:
     // see audio system (e.g., ChucKAudio.cpp) for more information
     t_CKBOOL probe( const char * driver );
 
-    // get the ChucK instance | 1.5.0.6 (ge) added
-    // ChucK * chuck() { return m_chuck; }
+    // Called on the host thread at compiler boundaries, and with NULL on stop.
+    std::function<void(ChucK *)> on_symbols_changed;
 
 #ifndef __CHIP_MODE__
     const std::vector< RtAudio::DeviceInfo > & get_interfaces();

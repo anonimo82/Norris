@@ -24,6 +24,8 @@ The fork includes [multimedia chugin sources](src/chuck/tools/multimedia/README.
 
 Press **Ctrl+Space** for completions, **F12** for a definition in the document or an imported ChucK source file, **Ctrl+Shift+O** for document symbols and **Ctrl+Shift+M** for the Problems panel. Use **F8** and **Shift+F8** to navigate diagnostics and **Ctrl+.** to apply a suggested correction. Type `SinOsc osc;` followed by `osc.` to explore inherited methods. Right-click for snippets and per-tab settings.
 
+With the VM running, the editor also suggests public classes and shared globals. Hover over the VM status button for shred details or click it to open the monitor. Type `osc => ` after declaring `SinOsc osc;` for UGen connection suggestions.
+
 See the [Qt code assistance guide](docs/qt-code-assistance.md) for native plugin and local source imports, examples, limitations, implementation notes and Linux tests. Configure only trusted plugins. Background indexing and diagnostics can load native code with your user permissions.
 
 ### macOS (Cocoa)

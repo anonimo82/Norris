@@ -23,6 +23,7 @@ U.S.A.
 -----------------------------------------------------------------------------*/
 
 #include "mAVMMonitor.h"
+#include "mAVMContext.h"
 #include "ui_mAVMMonitor.h"
 #include "mAMainWindow.h"
 
@@ -130,6 +131,8 @@ void mAVMMonitor::timerEvent(QTimerEvent *event)
 //    fprintf(stderr, "timer\n");
 
     ma->status( &status );
+    if(auto runtime = m_mainWindow->findChild<mAVMContext *>())
+        runtime->updateStatus(status);
     QString temp;
     time_t age, now;
     int num_rows = ui->tableWidget->rowCount();

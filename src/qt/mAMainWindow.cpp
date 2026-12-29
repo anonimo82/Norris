@@ -32,6 +32,7 @@ U.S.A.
 
 #include "mAMainWindow.h"
 #include "mADiagnostics.h"
+#include "mAVMContext.h"
 #include "ui_mAMainWindow.h"
 
 #include "madocumentview.h"
@@ -45,6 +46,8 @@ U.S.A.
 #include "chuck_audio.h"
 
 #include <list>
+#include <QPushButton>
+#include <QStatusBar>
 
 
 extern const char MA_VERSION[];
@@ -62,6 +65,8 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
 {
     ui->setupUi(this);
     new mADiagnostics(this,ui->tabWidget,ui->menuWindow);
+    auto runtime = new mAVMContext(this);
+    ma->on_symbols_changed = [runtime](ChucK *chuck) { runtime->compiled(chuck); };
     
     setlocale(LC_ALL, "C");
 
@@ -94,6 +99,30 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
 
     m_consoleMonitor = new mAConsoleMonitor(NULL, ma);
     m_vmMonitor = new mAVMMonitor(NULL, this, ma);
+    auto vmButton = new QPushButton("VM stopped",this);
+    vmButton->setFlat(true);
+    vmButton->setFocusPolicy(Qt::NoFocus);
+    statusBar()->addPermanentWidget(vmButton);
+    connect(vmButton,&QPushButton::clicked,this,&mAMainWindow::showVirtualMachineMonitor);
+    auto updateRuntime = [vmButton,runtime] {
+        vmButton->setText(runtime->active() ?
+            (runtime->summary.isEmpty() ? QString("VM starting") : runtime->summary) : QString("VM stopped"));
+        auto lines = runtime->shreds;
+        if(!runtime->globals.isEmpty())
+        {
+            lines.append("Shared globals");
+            auto names = runtime->globals.keys();
+            names.sort();
+            for(const auto &name : names.mid(0,12))
+                lines.append(runtime->globals.value(name)+" "+name);
+            if(names.size() > 12) lines.append("…");
+        }
+        lines.append("Click to open the Virtual Machine Monitor");
+        vmButton->setToolTip("<pre>"+lines.join("\n").toHtmlEscaped()+"</pre>");
+    };
+    connect(runtime,&mAVMContext::statusChanged,vmButton,updateRuntime);
+    connect(runtime,&mAVMContext::symbolsChanged,vmButton,updateRuntime);
+    updateRuntime();
     m_deviceBrowser = NULL;
     m_preferencesWindow = NULL;
 

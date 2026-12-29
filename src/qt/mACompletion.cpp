@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mACompletion.h"
 #include "mADiagnostics.h"
+#include "mAVMContext.h"
 #include "mACompletionContext.h"
 #include "chuck.h"
 #include "chuck_compile.h"
@@ -72,8 +73,31 @@ static QJsonObject describe(Chuck_Type *type)
     }
     QString parent;
     if(type->parent_type) parent = QString::fromStdString(type->parent_type->base_name);
-    return {{"instance", instance}, {"static", shared}, {"parent", parent},
+    QJsonObject info{{"instance", instance}, {"static", shared}, {"parent", parent},
             {"docs", docs}, {"fields", fields}, {"doc", QString::fromStdString(type->doc)}};
+    if(type->ugen_info)
+    {
+        info.insert("inputs",int(type->ugen_info->num_ins));
+        info.insert("outputs",int(type->ugen_info->num_outs));
+    }
+    return info;
+}
+
+QJsonObject completionTypes(Chuck_Env *env)
+{
+    QJsonObject index;
+    for(auto space : {env->global(), env->user()})
+    {
+        if(!space) continue;
+        std::vector<Chuck_Type *> types;
+        space->get_types(types);
+        for(auto type : types)
+        {
+            QString name = QString::fromStdString(type->base_name);
+            if(identifier(name)) index.insert(name, describe(type));
+        }
+    }
+    return index;
 }
 
 // Runs in a short-lived child. Compile only for diagnostics, never start the VM.
@@ -126,19 +150,7 @@ int writeCompletionIndex()
         fprintf(stdout, "\nMA-CHECK %s\n", data.constData());
         return 0;
     }
-    auto env = chuck.compiler()->env();
-    QJsonObject index;
-    for(auto space : {env->global(), env->user()})
-    {
-        if(!space) continue;
-        std::vector<Chuck_Type *> types;
-        space->get_types(types);
-        for(auto type : types)
-        {
-            QString name = QString::fromStdString(type->base_name);
-            if(identifier(name)) index.insert(name, describe(type));
-        }
-    }
+    auto index = completionTypes(chuck.compiler()->env());
     auto data = QJsonDocument(index).toJson(QJsonDocument::Compact);
     fprintf(stdout, "\nMA-INDEX %s\n", data.constData());
     fflush(stdout);
@@ -340,12 +352,23 @@ class Completion : public QObject
     QTimer debounce;
     QByteArray current;
     QJsonObject index;
+    QJsonObject combined;
+    QPointer<mAVMContext> runtime;
+    void updateSymbols()
+    {
+        combined = index;
+        if(runtime && runtime->active())
+            for(auto it = runtime->types.constBegin(); it != runtime->types.constEnd(); ++it)
+                combined.insert(it.key(),it.value());
+    }
+
     QPointer<QProcess> running;
     int pendingPosition = -1;
 
     void acceptIndex(const QJsonObject &result)
     {
         index = result;
+        updateSymbols();
         // A user may already be typing a member while a new import loads.
         if(editor->hasFocus() && pendingPosition == editor->SendScintilla(Editor::SCI_GETCURRENTPOS)
            && !editor->SendScintilla(Editor::SCI_AUTOCACTIVE))
@@ -358,6 +381,16 @@ class Completion : public QObject
 
     void refresh()
     {
+        if(!runtime && (runtime = editor->window()->findChild<mAVMContext *>()))
+        {
+            connect(runtime,&mAVMContext::symbolsChanged,this,[this] {
+                updateSymbols();
+                if(editor->SendScintilla(Editor::SCI_AUTOCACTIVE))
+                    editor->SendScintilla(Editor::SCI_AUTOCCANCEL);
+                editor->SendScintilla(Editor::SCI_CALLTIPCANCEL);
+            });
+            updateSymbols();
+        }
         if(!tracked && panel())
         {
             tracked = panel();
@@ -468,7 +501,8 @@ class Completion : public QObject
 
     CompletionContext context(int cursor) const
     {
-        CompletionContext result(index);
+        CompletionContext result(combined);
+        if(runtime && runtime->active()) result.setGlobals(runtime->globals);
         if(graph)
             for(const auto &module : graph->modules)
                 result.parse(codeOnly(module.code), 0, module.path);
@@ -648,6 +682,11 @@ class Completion : public QObject
         if(editor->text(issue.start,issue.start+issue.length) != name) return;
         auto prefix = editor->text(0,issue.start);
         auto symbols = context(prefix.size());
+        if(runtime && runtime->active() && (runtime->globals.contains(name) || runtime->types.contains(name)))
+        {
+            issue.message += " (isolated check; name present in the running VM)";
+            return;
+        }
         QStringList candidates;
         if(issue.message.contains("has no member"))
         {
@@ -796,8 +835,10 @@ class Completion : public QObject
         QString word = token.match(before).captured(1);
         before.chop(word.size());
         if(!manual && !call && !word.isEmpty() && editor->SendScintilla(Editor::SCI_AUTOCACTIVE)) return;
+        static const QRegularExpression link(R"((?<![@+*/%&|^!<>=-])(!=>|=>|=<)\s*$)");
+        auto connection = link.match(before);
         bool units = before.endsWith("::");
-        if(!manual && !call && !units && !before.endsWith('.') && word.size() < 2) return;
+        if(!manual && !call && !units && !before.endsWith('.') && !connection.hasMatch() && word.size() < 2) return;
         auto prefix = editor->text(0, pos);
         if(!prefix.isEmpty() && !codeOnly(prefix).endsWith(prefix.right(1))) return;
         if(units)
@@ -806,9 +847,23 @@ class Completion : public QObject
             showList({"samp","ms","second","minute","hour","day","week"}, word);
             return;
         }
+        auto symbols = context(prefix.size());
+        if(connection.hasMatch())
+        {
+            auto left = codeOnly(before.left(connection.capturedStart()));
+            auto source = CompletionContext::trailingExpression(left);
+            QStringList targets;
+            if(!source.isEmpty() && symbols.connectionTargets(source,connection.captured(1)!="=>",targets))
+            {
+                callable.clear();
+                showList(targets,word);
+                return;
+            }
+            if(!manual && word.size() < 2) return;
+        }
         QString expr = receiver(before);
         if(before.endsWith('.') && expr.isEmpty()) return;
-        auto options = context(prefix.size()).options(expr);
+        auto options = symbols.options(expr);
         if(options.isEmpty() && !expr.isEmpty() && (debounce.isActive() || running))
             pendingPosition = pos;
         if(!call)
@@ -890,7 +945,7 @@ class Completion : public QObject
         if(files.first().code.mid(selected,word.size()) != word) return {};
         CompletionContext::Symbol key;
         QRegularExpression token("\\b"+word+"\\b");
-        CompletionContext base(index);
+        CompletionContext base(combined);
         for(int i = 1; i < files.size(); ++i)
             base.parse(files[i].code,0,files[i].path);
         for(auto &file : files)
@@ -1210,7 +1265,7 @@ public:
         connect(editor, &Editor::textChanged, this, &Completion::changed);
         connect(editor, &Editor::SCN_CHARADDED, this, [this](int ch) {
             if(ch == ')' || ch == ';' || ch == '\n') editor->SendScintilla(Editor::SCI_CALLTIPCANCEL);
-            if(ch == '"' || ch == ':' || ch == ',' || ch == '.' || ch == '(' || ch == '_' || QChar(ch).isLetterOrNumber()) suggest(false);
+            if(ch == ' ' || ch == '>' || ch == '<' || ch == '"' || ch == ':' || ch == ',' || ch == '.' || ch == '(' || ch == '_' || QChar(ch).isLetterOrNumber()) suggest(false);
         });
         debounce.start(0);
         checkTimer.start(850);

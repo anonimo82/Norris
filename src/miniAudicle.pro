@@ -280,6 +280,7 @@ SOURCES += \
     chuck/src/host/RtAudio/RtAudio.cpp \
     qt/ZSettings.cpp \
     qt/mAMainWindow.cpp \
+    qt/mAVMContext.cpp \
     qt/mADiagnostics.cpp \
     qt/mACompletion.cpp \
     qt/madocumentview.cpp \
@@ -321,6 +322,7 @@ HEADERS  += qt/mAMainWindow.h \
     qt/mAPreferencesWindow.h \
     qt/mAExportDialog.h \
     qt/mASocketManager.h \
+    qt/mAVMContext.h \
     qt/mADiagnostics.h \
     qt/mACompletion.h qt/mACompletionContext.h \
     qt/madocumentview.h \

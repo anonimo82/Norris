@@ -8,6 +8,7 @@ src/Debug
 src/build
 src/miniAudicle
 src/qt-build/check-completion
+src/qt-build/check-runtime
 src/*.dmg
 src/git-rev.h
 
