@@ -6,16 +6,42 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QMap>
+#include <algorithm>
 
 // A tolerant outline for unfinished documents. Offsets are QString indices.
 // Native API metadata and document classes use the same member representation.
 class CompletionContext
 {
+    struct Binding {
+        int start, end;
+        bool editable;
+        QString type;
+    };
+    QHash<QString, QList<Binding>> bindings;
+
+    struct ClassRange { int start, end; QString name; };
+    QList<ClassRange> classes;
+    QHash<int,QString> declarations;
+    QSet<QString> localClasses;
+
+    const Binding *bindingAt(const QString &name, int offset) const
+    {
+        auto it = bindings.constFind(name);
+        if(it == bindings.cend()) return nullptr;
+        const Binding *best = nullptr;
+        for(const auto &binding : it.value())
+            if(binding.start <= offset && offset < binding.end && (!best || best->start < binding.start))
+                best = &binding;
+        return best;
+    }
+
     struct Scope {
+        int start = 0;
         QString owner;
         bool classBody = false;
         QHash<QString, QString> variables;
         QHash<QString, int> locations;
+        QSet<QString> restricted;
     };
     QList<Scope> scopes;
     QHash<QString, QString> variables;
@@ -26,8 +52,21 @@ class CompletionContext
 
     void declare(Scope &scope, QString name, QString type, int offset)
     {
+        if(scope.locations.contains(name)) scope.restricted.insert(name);
         scope.variables.insert(name, type);
         scope.locations.insert(name, offset);
+    }
+
+    void closeScope(const Scope &scope, int end)
+    {
+        if(scope.classBody)
+        {
+            classes.append({scope.start,end,scope.owner});
+            return;
+        }
+        for(auto it = scope.locations.cbegin(); it != scope.locations.cend(); ++it)
+            bindings[it.key()].append({it.value(), end,
+                                      !scope.restricted.contains(it.key()), scope.variables.value(it.key())});
     }
 
     void addMember(QString type, QString name, QString result, bool shared, QString signature)
@@ -55,9 +94,9 @@ public:
     void parse(const QString &code, int cursor, const QString &path = {})
     {
         bool imported = !path.isEmpty();
-        static const QRegularExpression classes(
+        static const QRegularExpression classPattern(
             R"(\b(public\s+)?class\s+(\w+)(?:\s+extends\s+(\w+))?[^;{}]*\{)");
-        auto headers = classes.globalMatch(code);
+        auto headers = classPattern.globalMatch(code);
         QHash<int, QString> bodies;
         while(headers.hasNext())
         {
@@ -69,12 +108,14 @@ public:
             if(imported) external.insert(name, {path, m.capturedStart(2)});
             else
             {
+                localClasses.insert(name);
+                declarations.insert(m.capturedStart(2),name);
                 locations.insert(name, m.capturedStart(2));
                 outline.insert(m.capturedStart(2), "class " + name);
             }
         }
         static const QRegularExpression tokens(
-            R"((\b(?:(?:public|private|protected|static)\s+)*(?:fun|function)\s+(?:static\s+)?)(\w+(?:\[\])*)\s+(\w+)\s*\(([^(){};]*)\)\s*\{|[{}]|\b(?:global\s+|public\s+|private\s+|protected\s+)?(static\s+)?(\w+)\s+@?\s*(\w+)(\s*\[[^;{}\]]*\])?)");
+            R"((\b(?:(?:public|private|protected|static)\s+)*(?:fun|function)\s+(?:static\s+)?)(\w+(?:\[\])*)\s+(\w+)\s*\(([^(){};]*)\)\s*\{|[{}]|\b(?:global\s+|public\s+|private\s+|protected\s+)?(static\s+)?(\w+)\s+@?\s*(\w+)((?:\s*\[[^;{}\]]*\])*))");
         static const QRegularExpression param(R"((\w+)\s+@?\s*(\w+)(\s*\[\])?)");
         scopes = {Scope()};
         scopes.first().variables = {{"me","Shred"}, {"adc","ADC"}, {"dac","DAC"}, {"blackhole","UGen"}};
@@ -97,11 +138,16 @@ public:
             auto &scope = scopes.last();
             if(m.captured() == "}")
             {
-                if(scopes.size() > 1) scopes.removeLast();
+                if(scopes.size() > 1)
+                {
+                    if(!imported) closeScope(scope, m.capturedStart());
+                    scopes.removeLast();
+                }
             }
             else if(m.captured() == "{")
             {
                 Scope next;
+                next.start = m.capturedStart();
                 next.classBody = bodies.contains(m.capturedStart());
                 next.owner = bodies.value(m.capturedStart(), scope.owner);
                 scopes.append(next);
@@ -123,6 +169,7 @@ public:
                 if(!imported)
                 {
                     QString key = scope.owner.isEmpty() ? name : scope.owner+"."+name;
+                    declarations.insert(m.capturedStart(3),key);
                     locations.insert(key, m.capturedStart(3));
                     outline.insert(m.capturedStart(3), key+"("+m.captured(4).simplified()+")");
                 }
@@ -142,33 +189,125 @@ public:
                 QString type = m.captured(6);
                 if(type == "auto")
                 {
-                    // Infer simple constructions, aliases and scalar literals.
-                    static const QRegularExpression source(R"((\w+(?:\.\d+)?)(?:\([^()]*\))?\s*@?=>\s*$)");
                     int end = m.capturedStart();
-                    auto value = source.match(code.mid(qMax(0,end-256), qMin(256,end))).captured(1);
-                    if(types.contains(value)) type = value;
-                    else if(!value.isEmpty() && value.front().isDigit()) type = value.contains('.') ? "float" : "int";
-                    else for(auto it = scopes.crbegin(); it != scopes.crend(); ++it)
+                    auto prefix = code.mid(qMax(0,end-2048), qMin(2048,end)).trimmed();
+                    if(prefix.endsWith("=>"))
                     {
-                        if(it->variables.contains(value))
-                        {
-                            type = it->variables.value(value);
-                            break;
-                        }
+                        prefix.chop(prefix.endsWith("@=>") ? 3 : 2);
+                        prefix = prefix.trimmed();
+                        auto value = prefix.endsWith("\"\"") ? QString("\"\"") : trailingExpression(prefix);
+                        auto saved = variables;
+                        for(const auto &frame : scopes) variables.insert(frame.variables);
+                        auto inferred = infer(value, 0);
+                        variables = saved;
+                        if(!inferred.isEmpty()) type = inferred;
                     }
                 }
-                if(!m.captured(8).isEmpty() && !type.endsWith("[]")) type += "[]";
+                if(!type.endsWith("[]")) type += QString("[]").repeated(m.captured(8).count('['));
                 QString name = m.captured(7);
                 if(scope.classBody)
                 {
                     addMember(scope.owner, name, type, !m.captured(5).isEmpty(), {});
                     if(imported) external.insert(scope.owner+"."+name, {path, m.capturedStart(7)});
-                    else locations.insert(scope.owner+"."+name, m.capturedStart(7));
+                    else
+                    {
+                        declarations.insert(m.capturedStart(7),scope.owner+"."+name);
+                        locations.insert(scope.owner+"."+name, m.capturedStart(7));
+                    }
                 }
+                // A loop header has a lifetime different from its enclosing braces.
+                static const QRegularExpression loop(R"(\bfor\s*\([^)]*$)");
+                if(m.captured().startsWith("global ") || m.captured().startsWith("static ") ||
+                   loop.match(code.mid(qMax(0, int(m.capturedStart())-512),
+                                       qMin(512, int(m.capturedStart())))).hasMatch())
+                    scope.restricted.insert(name);
                 declare(scope, name, type, m.capturedStart(7));
             }
         }
-        if(!imported && !captured) capture();
+        if(!imported)
+        {
+            if(!captured) capture();
+            for(const auto &scope : scopes) closeScope(scope, code.size());
+        }
+    }
+
+    // Keys combine the defining file with a class, function or Type.member.
+    // Overloads share a key. Overrides have a different declaring class.
+    using Symbol = QPair<QString,QString>;
+    Symbol symbolAt(const QString &code, int offset, const QString &name, const QString &path)
+    {
+        if(declarations.contains(offset)) return {path, declarations.value(offset)};
+        int end = offset;
+        while(end && code[end-1].isSpace()) --end;
+        bool qualified = end && code[end-1] == '.';
+        if(!qualified && bindingAt(name, offset)) return {};
+
+        QString enclosing;
+        for(const auto &range : classes)
+            if(range.start < offset && offset < range.end) enclosing = range.name;
+        QString type = enclosing;
+        if(qualified)
+        {
+            auto expr = trailingExpression(code.mid(qMax(0,end-2049),qMin(end-1,2048)));
+            if(expr.isEmpty()) return {};
+            // Resolve the receiver in the scope of this occurrence, not at
+            // the cursor used to build the completion list.
+            variables.clear();
+            if(!enclosing.isEmpty()) variables.insert("this", enclosing);
+            static const QRegularExpression names(R"(\b\w+\b)");
+            auto tokens = names.globalMatch(expr);
+            while(tokens.hasNext())
+            {
+                auto word = tokens.next().captured();
+                if(auto binding = bindingAt(word,offset)) variables.insert(word,binding->type);
+            }
+            bool shared;
+            type = resolve(expr,shared);
+        }
+        QSet<QString> seen;
+        while(!type.isEmpty() && !seen.contains(type))
+        {
+            seen.insert(type);
+            auto key = type+"."+name;
+            if(locations.contains(key)) return {path,key};
+            if(external.contains(key)) return {external.value(key).first,key};
+            type = types.value(type).toObject().value("parent").toString();
+        }
+        if(qualified) return {};
+        if(functions.contains(name) || localClasses.contains(name)) return {path,name};
+        if(external.contains(name)) return {external.value(name).first,name};
+        return {};
+    }
+
+    // Bind unqualified occurrences to the innermost active declaration.
+    // The masked buffer has the same UTF-16 offsets as the document.
+    QList<int> references(const QString &code, const QString &name, int cursor) const
+    {
+        auto defs = bindings.value(name);
+        if(defs.isEmpty() || types.contains(name) || functions.contains(name)) return {};
+        std::sort(defs.begin(), defs.end(), [](const Binding &a, const Binding &b) {
+            return a.start < b.start;
+        });
+        QRegularExpression token("\\b" + QRegularExpression::escape(name) + "\\b");
+        auto matches = token.globalMatch(code);
+        QList<Binding> active;
+        QHash<int, QList<int>> uses;
+        int next = 0, selected = -1;
+        while(matches.hasNext())
+        {
+            auto m = matches.next();
+            int offset = m.capturedStart();
+            while(next < defs.size() && defs[next].start <= offset) active.append(defs[next++]);
+            while(!active.isEmpty() && active.last().end <= offset) active.removeLast();
+            if(active.isEmpty() || !active.last().editable) continue;
+            int prev = offset;
+            while(prev && code[prev-1].isSpace()) --prev;
+            if(prev && code[prev-1] == '.') continue;
+            int declaration = active.last().start;
+            uses[declaration].append(offset);
+            if(offset <= cursor && cursor <= m.capturedEnd()) selected = declaration;
+        }
+        return uses.value(selected);
     }
 
     QJsonObject members(QString type, bool shared, QString group = {}) const
@@ -188,28 +327,81 @@ public:
         return result;
     }
 
-    // Keep completion conservative when incomplete arguments could select
-    // different return types. The compiler still makes the final decision.
-    QString callType(const QJsonArray &tips, const QString &arguments) const
+    // Work on masked source. Strings are represented by empty quotes, so
+    // punctuation inside a literal cannot change the nesting depth.
+    static int opening(const QString &text, int close)
     {
-        if(tips.size() == 1) return tips.first().toString().section(' ', 0, 0);
+        int depth = 1;
+        for(int i = close-1; i >= 0; --i)
+        {
+            auto c = text[i];
+            if(c == ')' || c == ']') ++depth;
+            if((c == '(' || c == '[') && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    static QString trailingExpression(const QString &text)
+    {
+        int end = text.size(), i = end;
+        while(i > 0)
+        {
+            while(i && text[i-1].isSpace()) --i;
+            while(i && (text[i-1] == ')' || text[i-1] == ']'))
+            {
+                i = opening(text, i-1);
+                if(i < 0) return {};
+                while(i && text[i-1].isSpace()) --i;
+            }
+            while(i && (text[i-1].isLetterOrNumber() || text[i-1] == '_')) --i;
+            while(i && text[i-1].isSpace()) --i;
+            if(!i || text[i-1] != '.') break;
+            --i;
+        }
+        return text.mid(i, end-i).trimmed();
+    }
+
+    static QStringList splitOuter(const QString &text, QChar separator)
+    {
+        QStringList result;
+        int depth = 0, start = 0;
+        for(int i = 0; i < text.size(); ++i)
+        {
+            auto c = text[i];
+            if(c == '(' || c == '[') ++depth;
+            else if(c == ')' || c == ']') --depth;
+            else if(!depth && c == separator)
+            {
+                result.append(text.mid(start, i-start).trimmed());
+                start = i+1;
+            }
+        }
+        result.append(text.mid(start).trimmed());
+        return result;
+    }
+
+    QString infer(QString value, int depth) const
+    {
+        if(depth > 24) return {};
         static const QRegularExpression integer(R"(^[+-]?\d+$)");
         static const QRegularExpression decimal(R"(^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$)");
-        static const QRegularExpression literal(R"ck("(?:\\.|[^"\\])*")ck");
-        QString args = arguments.trimmed();
-        args.replace(literal, "\"\"");
-        QStringList actual;
-        if(!args.isEmpty())
-            for(auto arg : args.split(','))
-            {
-                arg = arg.trimmed();
-                if(arg == "\"\"") actual.append("string");
-                else if(integer.match(arg).hasMatch()) actual.append("int");
-                else if(decimal.match(arg).hasMatch()) actual.append("float");
-                else actual.append(variables.value(arg));
-            }
+        if(value == "\"\"") return "string";
+        if(integer.match(value).hasMatch()) return "int";
+        if(decimal.match(value).hasMatch()) return "float";
+        if(value.startsWith("new ")) value = value.mid(4).trimmed();
+        bool shared;
+        return resolve(value, shared, depth+1);
+    }
 
-        int best = -1;
+    // Mirror ChucK's find_func_match passes, then minimize inheritance distance.
+    QString callType(const QJsonArray &tips, const QString &arguments, int depth) const
+    {
+        if(tips.size() == 1) return tips.first().toString().section(' ', 0, 0);
+        QStringList actual;
+        if(!arguments.trimmed().isEmpty())
+            for(auto arg : splitOuter(arguments, ',')) actual.append(infer(arg, depth));
+
+        QPair<int,int> best{4,0};
         QSet<QString> results;
         for(auto tip : tips)
         {
@@ -217,53 +409,76 @@ public:
             QString params = signature.section('(',1).section(')',0,0).trimmed();
             auto formal = params.split(',', Qt::SkipEmptyParts);
             if(formal.size() != actual.size()) continue;
-            int score = 0;
+            int pass = 0, distance = 0;
+            bool valid = true;
             for(int i = 0; i < actual.size(); ++i)
             {
                 QString expected = formal[i].trimmed().section(' ',0,0);
-                if(formal[i].contains("[]") && !expected.endsWith("[]")) expected += "[]";
-                if(actual[i].isEmpty()) continue;
-                if(actual[i] == expected) ++score;
-                else if(actual[i] != "int" || expected != "float") { score = -1; break; }
+                if(!expected.contains('[')) expected += QString("[]").repeated(formal[i].count("[]"));
+                QString type = actual[i];
+                if(type.isEmpty() || type == expected) continue;
+                if(type == "int" && expected == "float") { pass |= 1; continue; }
+                pass |= 2;
+                QSet<QString> seen;
+                while(type != expected && !type.isEmpty() && !seen.contains(type))
+                {
+                    seen.insert(type);
+                    type = types.value(type).toObject().value("parent").toString();
+                    ++distance;
+                }
+                if(type != expected) { valid = false; break; }
             }
-            if(score < 0 || score < best) continue;
-            if(score > best) results.clear();
+            QPair<int,int> score{pass,distance};
+            if(!valid || score > best) continue;
+            if(score < best) results.clear();
             best = score;
             results.insert(signature.section(' ',0,0));
         }
         return results.size() == 1 ? *results.begin() : QString();
     }
 
-    QString resolve(const QString &expression, bool &shared) const
+    QString resolve(const QString &expression, bool &shared, int depth = 0) const
     {
-        // Match whole calls so decimal points and quoted dots stay in arguments.
-        static const QRegularExpression part(R"((\w+)(?:\(([^()]*)\)|(\[[^\]]*\]))?)");
-        auto parts = part.globalMatch(expression);
-        QString type;
         shared = false;
+        if(depth > 24) return {};
+        QString type;
         bool first = true;
-        while(parts.hasNext())
+        for(auto part : splitOuter(expression, '.'))
         {
-            auto match = parts.next();
-            QString name = match.captured(1);
-            bool call = match.capturedStart(2) >= 0;
-            bool indexed = match.capturedStart(3) >= 0;
+            int indices = 0;
+            while(part.endsWith(']'))
+            {
+                int open = opening(part, part.size()-1);
+                if(open < 0) return {};
+                part = part.left(open).trimmed();
+                ++indices;
+            }
+            bool call = part.endsWith(')');
+            int open = call ? opening(part, part.size()-1) : part.size();
+            if(open < 0) return {};
+            QString name = part.left(open).trimmed();
+            QString args = call ? part.mid(open+1,part.size()-open-2) : QString();
             if(first)
             {
                 first = false;
-                shared = types.contains(name) && !variables.contains(name) && !call && !indexed;
-                type = variables.value(name, name);
-                if(call && functions.contains(name))
-                    type = callType(functions.value(name).toArray(), match.captured(2));
+                shared = types.contains(name) && !variables.contains(name) && !call && !indices;
+                type = variables.value(name, types.contains(name) ? name : QString());
+                if(call && name.isEmpty()) type = infer(args.trimmed(),depth);
+                else if(call && functions.contains(name))
+                    type = callType(functions.value(name).toArray(), args, depth);
             }
             else
             {
                 auto tips = members(type, shared).value(name).toArray();
                 type = tips.isEmpty() ? members(type, shared, "fields").value(name).toString()
-                                      : callType(tips, match.captured(2));
+                                      : callType(tips, args, depth);
                 shared = false;
             }
-            if(indexed && type.endsWith("[]")) type.chop(2);
+            while(indices--)
+            {
+                if(!type.endsWith("[]")) return {};
+                type.chop(2);
+            }
         }
         return type;
     }

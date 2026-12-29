@@ -3,6 +3,9 @@
 #include "ZSettings.h"
 #include <QApplication>
 #include <QMenu>
+#include <QInputDialog>
+#include <QListWidget>
+#include <QTimer>
 #include <QToolTip>
 #include <Qsci/qsciscintilla.h>
 #include <QtTest/QTest>
@@ -19,7 +22,7 @@ int main(int argc, char **argv)
     ZSettings settings;
     settings.set(mAPreferencesEnableChuGins, !dir.isEmpty());
     settings.set(mAPreferencesChuGinPaths, QStringList{dir});
-    QsciScintilla editor;
+    QsciScintilla editor, imported;
     QString destination;
     int targetLine = -1, targetColumn = -1;
     installCompletion(&editor, [&] { return home.filePath("main.ck"); },
@@ -27,6 +30,8 @@ int main(int argc, char **argv)
                           destination = path;
                           targetLine = line;
                           targetColumn = column;
+                      }, [&](const QString &path) -> QsciScintilla * {
+                          return path == home.filePath("Lead.ck") ? &imported : nullptr;
                       });
     editor.show();
     editor.setFocus();
@@ -67,6 +72,22 @@ int main(int argc, char **argv)
     type(overloads + "pick()", ".ga"); check(true);
     type(overloads + "float hz; pick(hz)", ".fr"); check(true);
     type(overloads + "pick(unknown)", ".sig"); check(false);
+    const QString nested = overloads + "fun float mixHz(float a, float b) { return a+b; } ";
+    type(nested + "pick(mixHz(1, 2))", ".fr"); check(true);
+    type(nested + "pick(mixHz(1, 2)) @=> auto voice; voice", ".fr"); check(true);
+    type(nested + "pick(mixHz(1, 2))", ".sig"); check(false);
+    type(overloads + "SinOsc s; pick(s.freq())", ".fr"); check(true);
+    type(overloads + "pick((1))", ".sig"); check(true);
+    type(overloads + "float hz[2][3]; pick(hz[1][0])", ".fr"); check(true);
+    type("SinOsc grid[2][3]; grid[1][0]", ".fr"); check(true);
+    type(overloads + "fun Gain pick(string text) { Gain g; return g; } pick(\"a,b).\")", ".ga"); check(true);
+    const QString inherited =
+        "class Parent {} class Child extends Parent {} class Leaf extends Child {} "
+        "fun Event choose(Parent p) { Event e; return e; } "
+        "fun SinOsc choose(Child p) { SinOsc s; return s; } ";
+    type(inherited + "Leaf leaf; choose(leaf)", ".fr"); check(true);
+    type(inherited + "Leaf leaf; choose(leaf)", ".sig"); check(false);
+    type(inherited + "Parent p; choose(p)", ".sig"); check(true);
     type("class Factory { " + overloads + " } Factory f; f.pick(1.5)", ".fr"); check(true);
     type("fun float scale(float x, float y) { return x*y; } scale", "("); check(true, true);
     type("class Synth { SinOsc wave; fun void play() {} } Synth s; s", ".pl"); check(true);
@@ -156,6 +177,93 @@ int main(int argc, char **argv)
     popup()->close();
     editor.activateWindow(); editor.setFocus();
     QTest::qWait(50);
+    const QString scoped = "int value; value++; // value\n"
+                           "fun void change(int value) { value++; }\n"
+                           "{ int value; value++; }\n"
+                           "<<< \"value\", value, other.value >>>;";
+    type(scoped, "");
+    editor.setCursorPosition(0, 6);
+    QTest::keyClick(&editor, Qt::Key_F12, Qt::ShiftModifier);
+    if(popup()->actions().size() != 3) qFatal("Expected three outer references");
+    popup()->close();
+    editor.activateWindow(); editor.setFocus();
+    QTest::qWait(50);
+    auto rename = [&](QString name) {
+        QTimer::singleShot(0, &editor, [name] {
+            auto dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if(!dialog) qFatal("Rename prompt missing");
+            dialog->setTextValue(name);
+            dialog->accept();
+        });
+        QTest::keyClick(&editor, Qt::Key_F2);
+        editor.activateWindow(); editor.setFocus();
+        QTest::qWait(50);
+    };
+    rename("counter");
+    if(editor.text() != "int counter; counter++; // value\n"
+                        "fun void change(int value) { value++; }\n"
+                        "{ int value; value++; }\n"
+                        "<<< \"value\", counter, other.value >>>;")
+        qFatal("Rename crossed scope boundaries: %s", qPrintable(editor.text()));
+    editor.undo();
+    if(editor.text() != scoped) qFatal("Rename must undo in one step");
+    editor.setCursorPosition(1, 21);
+    rename("other");
+    rename("while");
+    if(editor.text() != scoped) qFatal("Conflicting name or keyword accepted");
+    rename("delta");
+    if(editor.text() != QString(scoped).replace("int value) { value++;", "int delta) { delta++;"))
+        qFatal("Wrong parameter rename: %s", qPrintable(editor.text()));
+    auto previewRename = [&](QString name, int count, bool apply = true) {
+        QTimer::singleShot(0, &editor, [&,name,count,apply] {
+            auto input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if(!input) qFatal("Expected symbol prompt");
+            input->setTextValue(name);
+            input->accept();
+            QTimer::singleShot(0, &editor, [count,apply] {
+                auto preview = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if(!preview) qFatal("Expected preview");
+                auto list = preview->findChild<QListWidget *>();
+                if(!list || list->count() != count) qFatal("Unexpected preview size: %d", list ? list->count() : -1);
+                if(apply) preview->accept();
+                else preview->reject();
+            });
+        });
+        QTest::keyClick(&editor, Qt::Key_F2);
+        editor.activateWindow(); editor.setFocus();
+        QTest::qWait(50);
+    };
+    type("fun void ping() {} fun void ping(int x) {} ping(); ping(2);", "");
+    editor.setCursorPosition(0,10);
+    previewRename("sendPing",4);
+    if(editor.text().count("sendPing") != 4) qFatal("Overload group not renamed");
+    const QString library = "public class Lead { int level; fun void play() { level++; } }";
+    save("Lead.ck",library.toUtf8());
+    imported.setText(library);
+    const QString client = "@import \"Lead.ck\"\nclass Other { fun void play() {} }\nLead v; v.play(); v.level++; Other o; o.play();";
+    type(client,"");
+    editor.setCursorPosition(2,11);
+    previewRename("startVoice",2,false);
+    if(editor.text()!=client || imported.text()!=library) qFatal("Cancel changed a file");
+    imported.setText(library+" // unsaved");
+    previewRename("startVoice",2);
+    if(editor.text()!=client || !imported.text().endsWith("// unsaved")) qFatal("Stale target was edited");
+    imported.setText(library);
+    previewRename("startVoice",2);
+    if(editor.text()!=QString(client).replace("v.play","v.startVoice") ||
+       imported.text()!=QString(library).replace("play","startVoice")) qFatal("Wrong method rename");
+    editor.undo(); imported.undo();
+    if(editor.text()!=client || imported.text()!=library) qFatal("Undo failed");
+    editor.setCursorPosition(2,21);
+    previewRename("volume",3);
+    if(imported.text().count("volume")!=2 || !editor.text().contains("v.volume")) qFatal("Wrong field rename");
+    editor.undo(); imported.undo();
+    editor.setCursorPosition(2,1);
+    previewRename("Solo",2);
+    if(!editor.text().contains("Solo v;") || !editor.text().contains("Lead.ck") ||
+       !imported.text().contains("class Solo")) qFatal("Wrong class rename");
+    if(!file.open(QIODevice::ReadOnly) || file.readAll()!=library.toUtf8()) qFatal("Rename wrote to disk");
+    file.close();
     editor.customContextMenuRequested(QPoint(10,10));
     auto menu = popup();
     bool enabled = false;

@@ -29,12 +29,40 @@ Right-click the editor to see the available commands. Shortcuts apply while the 
 | Ctrl+Space | Request completion at the cursor. Automatic suggestions also appear after two identifier characters or a dot. |
 | F12 | Jump to a recognized declaration in this document or an imported local source file. |
 | Ctrl+Shift+O | List classes, functions and methods in source order. Choose one to jump to it. |
-| Shift+F12 | List matching words in the current document, excluding comments and strings. Identical names in different scopes are included. |
+| Shift+F12 | Find scoped references or inspect text matches for an unresolved name. |
+| F2 | Rename a variable or parameter, or preview a class, function or member rename. |
 | F8 | Move to the first reported compiler error and display its message. |
 
 Hover over a recognized name for its declared type, signatures or documentation supplied by ChucK or the plugin. Some APIs supply no description.
 
 Under **Code Assistance**, you can switch **Live Diagnostics** off or enable **Insert Parentheses on Completion**. Both settings apply to the current editor until you close it. Parenthesis insertion defaults to off. When enabled, accepting a callable name inserts an empty pair and places the cursor inside it. **Insert Snippet** provides an oscillator, a time loop and a function. A snippet replaces the current selection and can be undone in one step.
+
+## Find references and rename
+
+Place the caret on a declaration or use of a variable and press **Shift+F12**. The list includes its declaration. When the editor cannot identify a supported declaration, the **Text matches only** label indicates a word search across the document. That fallback never drives a rename.
+
+```chuck
+int count;
+count++;
+fun void display(int count) { <<< count >>>; }
+<<< "count", count >>>;
+```
+
+Press **F2** on the first `count`. The prompt reports three places. Enter `total` to change the declaration, increment and final variable reference. The parameter, its use inside the function and the quoted string keep their original spelling. Undo once to revert the whole change.
+
+For variables and parameters, the editor tracks brace scopes and ignores comments, quoted text and names after a dot. Explicitly global variables are excluded. Loop headers, multiple declarations in one statement, unbraced control flow and incomplete code may defeat scope detection.
+
+### Rename across local imports
+
+Start in the document that imports the other files. **Shift+F12** searches the current document and the local source files reachable through its imports for recognized classes, functions, methods and fields. Selecting an imported result opens the destination. The search does not include unrelated tabs or other files that import the current document.
+
+With the three files in [Navigate a dependency chain](#navigate-a-dependency-chain), place the caret on `play` in `main.ck` and press **F2**. Enter `playNote`. Check the preview for the call in `main.ck` and the declaration in `Lead.ck`. Cancel to leave the text untouched or accept to edit the affected tabs. Renaming a class leaves filenames and quoted import paths intact.
+
+* Save imported documents before starting. The search uses their saved contents and the active editor buffer. If an affected tab is unavailable, read-only or differs from the preview snapshot, the operation stops before applying edits. Some tabs may already have opened.
+* Changes remain unsaved. Review and save each affected tab. Until you save the dependencies, live diagnostics may still use the old names. To revert the operation, undo once in each changed tab.
+* Overloads declared by the same owner are renamed together. Inherited calls can resolve to the base declaration. Overrides are separate symbols. Check overrides and callers outside the import tree manually.
+* The editor rejects invalid identifiers, common reserved names, known types and names already used in affected documents. This conservative check may reject a name used in an unrelated scope.
+* Resolution uses the editor outline. Complex receivers, shadowing, ambiguous declarations and incomplete imports can lead to missing or incorrect matches. Review the preview before applying edits. Native plugin symbols do not have editable ChucK source declarations.
 
 ## Modules and search paths
 
@@ -96,9 +124,23 @@ fun SinOsc pick(float n) { SinOsc s; return s; }
 
 Type `pick(1).` to see Event members such as `signal`, or `pick(1.5).` for oscillator members such as `freq`. Declared variables and simple integer, decimal and string literals participate in matching. An exact match takes precedence over conversion from int to float. When equally good candidates return different types, the editor withholds member suggestions until it can distinguish them.
 
+### Nested calls and type inference
+
+With the two overloads above, add the following code.
+
+```chuck
+fun float mixHz(float a, float b) { return a+b; }
+pick(mixHz(1, 2)) @=> auto voice;
+voice.freq();
+```
+
+Type `pick(mixHz(1, 2)).` or `voice.` to see oscillator members. The editor uses the declared return type of `mixHz` to select the float overload. Commas inside nested calls and quoted strings do not separate the outer arguments. Method returns such as `pick(voice.freq())` and indexed values such as `grid[1][0]` also participate in matching.
+
+For class arguments, the editor tries exact matches, numeric promotion, base classes, then base classes with numeric promotion. When several base classes match in the same pass, the smallest total inheritance distance wins. For example, if `Leaf` extends `Child` and `Child` extends `Parent`, passing a `Leaf` selects the `Child` overload over the `Parent` overload.
+
 ## Limits
 
-The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. It can miss declarations in complex control flow, implicit conversions between related classes, nested expressions and multidimensional arrays. The editor does not model the live VM or infer all valid ChucK connections.
+The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. Inference is bounded to 24 nesting levels. It can miss declarations in complex control flow, calls spanning several lines, arithmetic expressions and conversions involving arrays. The editor uses declared return types and leaves argument validation to the compiler. The editor does not model the live VM or infer all valid ChucK connections.
 
 Live diagnostics report one source location at a time. Checks skip buffers over 1 MiB and imports that cannot be handled by the isolated compiler, such as unresolved native modules. A literal `@import` inside a string can also suppress the check. A missing underline does not guarantee a successful build. Code depending on other running shreds may produce a diagnostic in isolation. Use the VM and Console Monitor to verify execution.
 
@@ -107,7 +149,7 @@ Live diagnostics report one source location at a time. Checks skip buffers over 
 * `src/qt/mACompletion.cpp` uses ChucK namespaces, function signatures and documentation to build an API index. The editor keeps up to 16 indexes in memory. A 300 ms debounce groups edits. Scans time out after 15 seconds and fall back to built-in types on worker failure.
 * `src/qt/mACompletionContext.h` builds an outline from masked source text, preserving offsets for navigation. It tolerates incomplete input. The compiler remains responsible for type checking.
 * `src/qt/main.cpp` dispatches the internal `--completion-index` worker before GUI startup. The worker receives a JSON request via standard input. For diagnostics the editor waits 850 ms, removes recognized directives while preserving source line numbers and sends the saved source snapshots in dependency order. The worker calls `importCode()` for the dependencies and `compileCode()` for the document without running the resulting code. It rejects any remaining import directive. Checks time out after 10 seconds. New edits invalidate pending checks.
-* `test/completion/editor.cpp` exercises QScintilla offscreen with temporary preferences, including inherited definition targets, dependency diagnostics, file changes and cycles. The Linux target requires Qt 6 Test and the normal build dependencies.
+* `test/completion/editor.cpp` exercises QScintilla offscreen with temporary preferences, including inherited definition targets, dependency diagnostics, file changes, cycles, scoped references, rename conflicts, overload groups, cross-file preview cancellation, modified target protection and per-tab undo. The Linux target requires Qt 6 Test and the normal build dependencies.
 
 Run from the repository root with Qt 6 qmake available.
 

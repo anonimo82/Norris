@@ -22,6 +22,12 @@
 #include <QDir>
 #include <QProcess>
 #include <QMenu>
+#include <QInputDialog>
+#include <QDialogButtonBox>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QLineEdit>
 #include <memory>
 #include <QTimer>
 #include <QCache>
@@ -155,7 +161,10 @@ QString codeOnly(QString text)
     while(matches.hasNext())
     {
         auto m = matches.next();
-        text.replace(m.capturedStart(), m.capturedLength(), QString(m.capturedLength(), ' '));
+        QString mask(m.capturedLength(), ' ');
+        if(m.captured().startsWith('"') && m.captured().endsWith('"') && mask.size() >= 2)
+            mask.replace(0, 2, "\"\"");
+        text.replace(m.capturedStart(), m.capturedLength(), mask);
     }
     return text;
 }
@@ -169,6 +178,7 @@ struct SourceGraph
         QString path;
         QString code;
         int line;
+        QString original;
     };
     QList<Module> modules;
     QStringList native;
@@ -252,10 +262,11 @@ private:
             }
             remaining -= bytes.size();
             visiting.insert(path);
-            auto code = visit(QString::fromUtf8(bytes), QFileInfo(path).absoluteDir(), line);
+            auto original = QString::fromUtf8(bytes);
+            auto code = visit(original, QFileInfo(path).absoluteDir(), line);
             visiting.remove(path);
             visited.insert(path);
-            modules.append({path, code, line});
+            modules.append({path, code, line, original});
         }
         if(source.contains("@import")) complete = false;
         return source;
@@ -404,6 +415,7 @@ class Completion : public QObject
 
     std::function<QString()> filePath;
     OpenDefinition openDefinition;
+    LookupEditor lookupEditor;
     QTimer checkTimer;
     QPointer<QProcess> checker;
     QFileSystemWatcher watcher;
@@ -428,9 +440,10 @@ class Completion : public QObject
 
     static QString receiver(const QString &prefix)
     {
-        static const QRegularExpression chain(
-            R"((\b\w+(?:\([^()\n]*\)|\[[^\]\n]*\])?(?:\s*\.\s*\w+(?:\([^()\n]*\)|\[[^\]\n]*\])?)*)\s*\.\s*$)");
-        return chain.match(prefix).captured(1);
+        auto code = codeOnly(prefix).trimmed();
+        if(!code.endsWith('.')) return {};
+        code.chop(1);
+        return CompletionContext::trailingExpression(code);
     }
 
     void inspect(int pos, bool jump, QPoint point = {})
@@ -591,9 +604,18 @@ class Completion : public QObject
         int arg = 0;
         if(call)
         {
-            int open = before.lastIndexOf('(');
+            auto masked = codeOnly(before);
+            int open = masked.size()-1;
+            if(before.endsWith(','))
+            {
+                for(; open >= 0 && masked[open] != '('; --open)
+                {
+                    if(masked[open] == ',' ) ++arg;
+                    if(masked[open] == ')' || masked[open] == ']')
+                        open = CompletionContext::opening(masked, open);
+                }
+            }
             if(open < 0) return;
-            arg = before.mid(open).count(',');
             before.truncate(open);
         }
         QString word = token.match(before).captured(1);
@@ -654,6 +676,195 @@ class Completion : public QObject
         editor->setFocus();
     }
 
+    QList<int> variableUses(QString &word, const QString &text) const
+    {
+        int pos = editor->SendScintilla(Editor::SCI_GETCURRENTPOS);
+        int start = editor->SendScintilla(Editor::SCI_WORDSTARTPOSITION, pos, 1L);
+        int end = editor->SendScintilla(Editor::SCI_WORDENDPOSITION, pos, 1L);
+        word = editor->text(start, end);
+        if(!identifier(word)) return {};
+        int cursor = editor->text(0, pos).size();
+        return context(cursor).references(codeOnly(text), word, cursor);
+    }
+
+    struct Document {
+        QString path, text, code;
+        QList<int> offsets;
+        QPointer<Editor> target;
+    };
+
+    using Plan = QList<Document>;
+
+    Plan references(QString &word, bool &local)
+    {
+        auto text = editor->text();
+        auto offsets = variableUses(word, text);
+        local = !offsets.isEmpty();
+        if(local) return {Document{{},text,codeOnly(text),offsets,editor}};
+        if(!identifier(word)) return {};
+        auto path = filePath ? filePath() : QString();
+        SourceGraph sources(text, directory(), path);
+        if(!sources.complete) return {};
+        Plan files{Document{{},text,codeOnly(text),{},editor}};
+        for(const auto &module : sources.modules)
+            files.append({module.path,module.original,codeOnly(module.original),{},nullptr});
+
+        int pos = editor->SendScintilla(Editor::SCI_GETCURRENTPOS);
+        int start = editor->SendScintilla(Editor::SCI_WORDSTARTPOSITION,pos,1L);
+        int selected = editor->text(0,start).size();
+        if(files.first().code.mid(selected,word.size()) != word) return {};
+        CompletionContext::Symbol key;
+        QRegularExpression token("\\b"+word+"\\b");
+        CompletionContext base(index);
+        for(int i = 1; i < files.size(); ++i)
+            base.parse(files[i].code,0,files[i].path);
+        for(auto &file : files)
+        {
+            if(!file.code.contains(word)) continue;
+            auto symbols = base;
+            symbols.parse(file.code,0);
+            if(file.path.isEmpty())
+            {
+                key = symbols.symbolAt(file.code,selected,word,{});
+                if(key.second.isEmpty()) return {};
+            }
+            auto matches = token.globalMatch(file.code);
+            while(matches.hasNext())
+            {
+                int offset = matches.next().capturedStart();
+                if(symbols.symbolAt(file.code,offset,word,file.path) == key)
+                    file.offsets.append(offset);
+            }
+        }
+        files.removeIf([](const Document &file) { return file.offsets.isEmpty(); });
+        return files;
+    }
+
+    QString fileLabel(const Document &file) const
+    {
+        return file.path.isEmpty() ? "Current document" : directory().relativeFilePath(file.path);
+    }
+
+    static QPair<int,int> position(const QString &text, int offset)
+    {
+        return {int(QStringView(text).left(offset).count('\n')),
+                offset ? int(offset-1-text.lastIndexOf('\n',offset-1)) : 0};
+    }
+
+    bool preview(const Plan &files, const QString &word, const QString &name)
+    {
+        QDialog dialog(editor);
+        dialog.setWindowTitle("Preview Rename");
+        auto layout = new QVBoxLayout(&dialog);
+        layout->addWidget(new QLabel(QString("Rename %1 to %2 in the current document and its local imports.\n"
+            "Changes stay unsaved. Undo separately in each affected tab.").arg(word,name)));
+        auto list = new QListWidget;
+        layout->addWidget(list);
+        for(const auto &file : files)
+        {
+            int line = 1, last = 0;
+            auto label = fileLabel(file);
+            for(int offset : file.offsets)
+            {
+                line += QStringView(file.text).mid(last,offset-last).count('\n');
+                last = offset;
+                int start = offset ? file.text.lastIndexOf('\n',offset-1)+1 : 0;
+                list->addItem(QString("%1:%2    %3").arg(label).arg(line)
+                    .arg(file.text.mid(start,160).section('\n',0,0).trimmed()));
+            }
+        }
+        auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        layout->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        dialog.resize(640,360);
+        return dialog.exec() == QDialog::Accepted;
+    }
+
+    static void applyRename(const Document &file, const QString &word, const QString &name)
+    {
+        auto target = file.target.data();
+        target->SendScintilla(Editor::SCI_AUTOCCANCEL);
+        target->beginUndoAction();
+        int line = file.text.count('\n'), end = file.text.size();
+        for(auto it = file.offsets.crbegin(); it != file.offsets.crend(); ++it)
+        {
+            int offset = *it;
+            line -= QStringView(file.text).mid(offset,end-offset).count('\n');
+            end = offset;
+            int column = offset ? offset-1-file.text.lastIndexOf('\n',offset-1) : 0;
+            target->setSelection(line,column,line,column+word.size());
+            target->replaceSelectedText(name);
+        }
+        target->endUndoAction();
+    }
+
+    void renameSymbol()
+    {
+        if(editor->isReadOnly()) return;
+        QString word;
+        auto text = editor->text();
+        bool local;
+        auto files = references(word,local);
+        auto notify = [this](const QString &message) {
+            QToolTip::showText(editor->mapToGlobal(QPoint(32,32)), message, editor);
+        };
+        if(files.isEmpty())
+        {
+            notify("No supported declaration found. Check the symbol and local imports.");
+            return;
+        }
+        bool ok = false;
+        int count = 0;
+        for(const auto &file : files) count += file.offsets.size();
+        auto label = QString("Rename %1 in %2 places, including declarations").arg(word).arg(count);
+        QString name = QInputDialog::getText(editor, "Rename Symbol", label, QLineEdit::Normal, word, &ok);
+        if(!ok || name == word || editor->isReadOnly() || text != editor->text()) return;
+        static const QStringList reserved = QString(
+            "if else while do until for break continue return switch repeat class extends public static "
+            "pure this super interface implements protected global auto private function fun spork const "
+            "new now true false maybe null NULL me pi samp ms eon second minute hour day week dac adc "
+            "blackhole chout cherr typeof external same").split(' ');
+        if(!identifier(name) || reserved.contains(name) || context(0).types.contains(name))
+        {
+            notify("Choose a valid identifier other than a keyword or type.");
+            return;
+        }
+        // Reject even potential capture in a nested scope.
+        QRegularExpression conflict("\\b" + name + "\\b");
+        for(const auto &file : files)
+            if(conflict.match(file.code).hasMatch())
+            {
+                notify("That name is already in use in " + fileLabel(file));
+                return;
+            }
+        int cursor = editor->text(0,editor->SendScintilla(Editor::SCI_GETCURRENTPOS)).size();
+        if(!local && !preview(files,word,name)) return;
+        // Open all targets and validate every snapshot before changing any tab.
+        for(auto &file : files)
+        {
+            if(file.path.isEmpty()) continue;
+            if(openDefinition && lookupEditor)
+            {
+                openDefinition(file.path,0,0);
+                file.target = lookupEditor(file.path);
+            }
+        }
+        for(const auto &file : files)
+        {
+            if(!file.target || file.target->isReadOnly() || file.target->text() != file.text)
+            {
+                notify("Rename cancelled. Check for unsaved edits or restricted tabs in " + fileLabel(file));
+                return;
+            }
+        }
+        for(const auto &file : files) applyRename(file,word,name);
+        const auto &offsets = files.first().offsets;
+        for(int i = 0; i < offsets.size(); ++i)
+            if(offsets[i] <= cursor && cursor <= offsets[i]+word.size())
+                jumpTo(offsets[i] + i*(name.size()-word.size()));
+    }
+
     void navigate(bool occurrences)
     {
         auto menu = new QMenu(editor);
@@ -662,19 +873,34 @@ class Completion : public QObject
         QMap<int, QString> items;
         if(occurrences)
         {
-            int line, column;
-            editor->getCursorPosition(&line, &column);
-            QString word = editor->wordAtLineIndex(line, column);
-            if(identifier(word))
+            QString word;
+            bool local;
+            auto files = references(word,local);
+            QList<int> offsets;
+            for(const auto &file : files)
             {
+                if(file.path.isEmpty()) offsets = file.offsets;
+                else for(int offset : file.offsets)
+                {
+                    auto point = position(file.text,offset);
+                    auto path = file.path;
+                    auto label = QString("%1:%2:%3").arg(fileLabel(file)).arg(point.first+1).arg(point.second+1);
+                    menu->addAction(label,this,[this,path,point] {
+                        if(openDefinition) openDefinition(path,point.first,point.second);
+                    });
+                }
+            }
+            if(offsets.isEmpty() && identifier(word))
+            {
+                menu->addAction("Text matches only")->setEnabled(false);
                 QRegularExpression token("\\b" + word + "\\b");
                 auto matches = token.globalMatch(codeOnly(text));
-                while(matches.hasNext())
-                {
-                    int offset = matches.next().capturedStart();
-                    int start = offset ? text.lastIndexOf('\n', offset-1)+1 : 0;
-                    items.insert(offset, text.mid(start, 100).section('\n',0,0).simplified());
-                }
+                while(matches.hasNext()) offsets.append(matches.next().capturedStart());
+            }
+            for(int offset : offsets)
+            {
+                int start = offset ? text.lastIndexOf('\n', offset-1)+1 : 0;
+                items.insert(offset, text.mid(start, 100).section('\n',0,0).simplified());
             }
         }
         else items = context(0).outline;
@@ -714,7 +940,8 @@ class Completion : public QObject
             inspect(editor->SendScintilla(Editor::SCI_GETCURRENTPOS), true);
         });
         add("Document Symbols", QKeySequence("Ctrl+Shift+O"), [this] { navigate(false); });
-        add("Word Occurrences", QKeySequence("Shift+F12"), [this] { navigate(true); });
+        add("Rename Symbol", Qt::Key_F2, [this] { renameSymbol(); });
+        add("Find References", QKeySequence("Shift+F12"), [this] { navigate(true); });
         add("Show Compiler Error", Qt::Key_F8, [this] { showError(); });
         editor->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(editor, &Editor::customContextMenuRequested, this, [this, actions](QPoint point) {
@@ -756,8 +983,8 @@ class Completion : public QObject
     }
 
 public:
-    Completion(Editor *edit, std::function<QString()> path, OpenDefinition open)
-        : QObject(edit), editor(edit), filePath(path), openDefinition(open)
+    Completion(Editor *edit, std::function<QString()> path, OpenDefinition open, LookupEditor lookup)
+        : QObject(edit), editor(edit), filePath(path), openDefinition(open), lookupEditor(lookup)
     {
         indicator = edit->indicatorDefine(Editor::SquiggleIndicator);
         edit->setIndicatorForegroundColor(QColor("#de4141"), indicator);
@@ -783,7 +1010,7 @@ public:
 };
 }
 
-void installCompletion(QsciScintilla *editor, std::function<QString()> path, OpenDefinition open)
+void installCompletion(QsciScintilla *editor, std::function<QString()> path, OpenDefinition open, LookupEditor lookup)
 {
-    new Completion(editor, path, open);
+    new Completion(editor, path, open, lookup);
 }

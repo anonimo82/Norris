@@ -101,6 +101,19 @@ mADocumentView::mADocumentView(QWidget *parent, std::string _title, QFile * file
             target->ui->textEdit->setCursorPosition(line, column);
             target->ui->textEdit->ensureCursorVisible();
             target->ui->textEdit->setFocus();
+        }, [this](const QString &path) -> QsciScintilla * {
+            if(!tabWidget) return nullptr;
+            QsciScintilla *result = nullptr;
+            for(int i = 0; i < tabWidget->count(); ++i)
+            {
+                auto view = qobject_cast<mADocumentView *>(tabWidget->widget(i));
+                if(view && QFileInfo(view->filePath()).canonicalFilePath() == path)
+                {
+                    if(result || view->isReadOnly()) return nullptr;
+                    result = view->ui->textEdit;
+                }
+            }
+            return result;
         });
 
     ui->textEdit->setBraceMatching(QsciScintilla::SloppyBraceMatch);
