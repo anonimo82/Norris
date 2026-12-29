@@ -1,0 +1,36 @@
+@import "./MediaArchive.ck";
+
+RasterImage src, raw, result;
+RasterLayers stack, copy, linked;
+MediaArchive project, reopened;
+check(src.importPixels(2,1,[40,40,40,255,40,40,40,255]) && src.green(0.5)==0.5);
+check(stack.addLayer(src,"Étoile",1,0)==0 && stack.addGroup("outer",-1)==1);
+check(stack.addGroup("inner",1)==2 && stack.setLayerParent(0,2));
+check(stack.setLayerPosition(2,-1,0) && stack.setLayerDissolveSeed(0,-37));
+check(stack.importMask(0,[1.0,0.0],0) && stack.setMaskEnabled(0,0));
+check(stack.configureLayerEffect(0,-1,1.0,20.0/255,1.0,0)==0);
+check(stack.maskLayerEffect(0,0,[1.0,0.0]));
+check(stack.configureLayerEffect(0,-1,2.0,0.0,1.0,0)==1 && stack.enableLayerEffect(0,1,0));
+check(stack.setLayerBlendMode(0,3) && stack.setLayerOpacity(0,0.75));
+check(stack.setLayerVisible(2,0) && stack.setLayerLocked(1,1));
+check(stack.saveNative("scene.cklayers") && !stack.saveNative("scene.cklayers"));
+check(project.snapshot("embedded",stack) && project.reference("linked","RasterLayers","scene.cklayers"));
+check(reopened.fromJSON(project.toJSON()) && reopened.restore("embedded","",copy));
+check(reopened.restore("linked",".",linked) && linked.saveNative("linked.cklayers"));
+check(copy.saveNative("copy.cklayers") && copy.layerCount()==3 && copy.layerName(0)=="Étoile");
+check(copy.layerParent(0)==2 && copy.layerParent(2)==1 && copy.isGroup(1));
+check(copy.effectiveLocked(0) && !copy.effectiveVisible(0) && !copy.removeLayer(0));
+check(copy.layerOpacity(0)==0.75 && copy.layerBlendMode(0)==3 && copy.layerDissolveSeed(0)==-37);
+check(copy.getLayerImage(0,raw,0) && raw.green()==0.5 && raw.pixelAt(0,0,0)==40);
+check(copy.setLayerLocked(1,0) && copy.setLayerVisible(2,1));
+check(copy.setLayerOpacity(0,1.0) && copy.setLayerBlendMode(0,0));
+check(copy.render(result,0,0,2,1,1) && result.pixelAt(0,0,0)==60 && result.pixelAt(1,0,0)==40);
+check(copy.enableLayerEffect(0,1,1) && copy.render(result,0,0,2,1,1) && result.pixelAt(0,0,0)==120);
+check(copy.moveLayerEffect(0,1,0) && copy.render(result,0,0,2,1,1) && result.pixelAt(0,0,0)==100);
+check(!copy.maskEnabled(0) && copy.setMaskEnabled(0,1) && copy.render(result,0,0,2,1,1)
+      && result.pixelAt(1,0,3)==0);
+check(copy.duplicateLayer(0)==3 && copy.layerParent(3)==2 && linked.layerCount()==3);
+check(!linked.loadNative("cycle.cklayers") && !linked.loadNative("orphan.cklayers"));
+check(!linked.loadNative("duplicate.cklayers") && !linked.loadNative("truncated.cklayers"));
+check(!linked.loadNative("trailing.cklayers") && !linked.loadNative("bad-mask.cklayers"));
+check(linked.saveNative("preserved.cklayers"));

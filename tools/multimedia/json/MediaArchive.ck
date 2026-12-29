@@ -120,6 +120,20 @@ public class MediaArchive extends MediaJSON {
         return file != "" && value.load(file);
     }
 
+    fun int snapshot(string id, RasterLayers value) {
+        if (value == null || kind(id) != "") return 0;
+        MediaJSON owner;
+        owner.scratchPath("cklayers") => string file;
+        return file != "" && value.saveNative(file) && embedFile(id, "RasterLayers", file);
+    }
+
+    fun int restore(string id, string root, RasterLayers value) {
+        if (value == null || kind(id) != "RasterLayers") return 0;
+        MediaJSON owner;
+        inputPath(id, root, "cklayers", owner) => string file;
+        return file != "" && value.loadNative(file);
+    }
+
     fun int snapshot(string id, TextDocument value) {
         if (value == null || kind(id) != "") return 0;
         MediaJSON owner;
