@@ -1867,8 +1867,11 @@ CK_DLL_MFUN(vsend_sentPixels){auto *p=videoSender(SELF,API);RETURN->v_int=p?p->s
 CK_DLL_MFUN(vsend_completed){auto *p=videoSender(SELF,API);RETURN->v_int=p?p->completed():0;}
 CK_DLL_MFUN(vsend_maxFragmentPixels){auto *p=videoSender(SELF,API);RETURN->v_int=p?p->maxFragmentPixels():0;}
 CK_DLL_MFUN(vsend_packetSize){auto *p=videoSender(SELF,API);RETURN->v_int=p?p->packetSize():0;}
+bool registerMediaJSON(Chuck_DL_Query *QUERY);
+
 CK_DLL_QUERY(MediaTransport) {
     QUERY->setname(QUERY,"MediaTransport");
+    if(!registerMediaJSON(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"MediaTransport","Object");
     QUERY->add_sfun(QUERY,frame_header,"int","headerSize");
     QUERY->add_sfun(QUERY,frame_max,"int","maxPayload");

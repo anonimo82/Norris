@@ -14,6 +14,8 @@ Then load WAV with SndBuf, PNG with ChuGL Texture, OBJ with ChuGL GModel. For Ch
 
 The tool refuses existing primary output files. Assimp can create sidecar files, so use a fresh output directory for models. Conversion can lose metadata, animation, materials, transparency, audio channels or quality. Only conversions supported by the installed backend will succeed. Use offline, not on the real-time audio thread.
 
+[JSON media archives](json/README.md) combine embedded objects and external references through MediaTransport and MediaArchive.ck.
+
 ## Native Chugins and unified build (experimental)
 
 The native multimedia implementation is optional and separate from the offline CLI above. The unified CMake build defines thirteen required modules: RasterIO, VectorIO, ModelIO, AudioIO, MidiFileIO, VideoIO, SubtitleIO, KeyframeIO, TextIO, MediaTransport, MediaGeometry, MediaAnalysis and MusicXMLIO. It also builds the optional SQLiteIO module when SQLite is available. See the module documentation for API and format limitations. Native application project formats such as .blend are not supported inputs to ModelIO; actual codec and importer availability still depends on installed libraries.
