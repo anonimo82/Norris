@@ -164,19 +164,29 @@ using Editor = QsciScintilla;
 // neither load libraries nor introduce apparent variable declarations.
 const QRegularExpression &sourceTokens()
 {
-    static const QRegularExpression tokens(R"ck(//[^\n]*|/\*[\s\S]*?(?:\*/|\z)|@import\s*"([^"\r\n]+)"|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?)ck");
+    static const QRegularExpression tokens(R"ck(//[^\n]*|/\*[\s\S]*?(?:\*/|\z)|@import\s*"([^"\r\n]+)"|`(?:\\.|[^`\\])*`?|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?)ck");
     return tokens;
 }
 
-QString codeOnly(QString text)
+QString codeOnly(QString text, int *unfinished = nullptr)
 {
     auto matches = sourceTokens().globalMatch(text);
     while(matches.hasNext())
     {
         auto m = matches.next();
         QString mask(m.capturedLength(), ' ');
-        if(m.captured().startsWith('"') && m.captured().endsWith('"') && mask.size() >= 2)
-            mask.replace(0, 2, "\"\"");
+        auto token = m.capturedView();
+        auto first = token.front();
+        if(first == '"' || first == '`' || first == '\'')
+        {
+            int slash = token.size()-2;
+            while(slash >= 0 && token[slash] == '\\') --slash;
+            bool closed = token.size() >= 2 && token.back() == first && (token.size()-2-slash)%2 == 0;
+            if(!closed && unfinished) *unfinished = m.capturedStart();
+            if(closed && first != '\'') mask.replace(0, 2, "\"\"");
+        }
+        else if(unfinished && token.startsWith(u"/*") && (token.size() < 4 || !token.endsWith(u"*/")))
+            *unfinished = m.capturedStart();
         text.replace(m.capturedStart(), m.capturedLength(), mask);
     }
     return text;
@@ -536,7 +546,7 @@ class Completion : public QObject
         if(!identifier(name)) return;
         auto prefix = editor->text(0, start);
         auto symbols = context(prefix.size());
-        auto expr = receiver(prefix.section('\n', -1));
+        auto expr = receiver(prefix);
         if(jump)
         {
             auto target = symbols.definition(expr, name);
@@ -560,12 +570,14 @@ class Completion : public QObject
         }
     }
 
-    // The compiler stops at the first syntax error. Report independent
-    // unmatched delimiters together without compiling edited guesses.
-    bool checkDelimiters()
+    // Collect independent lexical errors before invoking the compiler.
+    // Keep the import line for highlighting and the source position for F8.
+    void checkStructure(const QString &source, const SourceGraph::Module *module = nullptr)
     {
+        if(issues.size() >= 100) return;
         const QString opens = "([{", closes = ")]}";
-        auto code = codeOnly(graph->main);
+        int unfinished = -1;
+        auto code = codeOnly(source,&unfinished);
         QList<int> stack, unmatched;
         for(int i = 0; i < code.size(); ++i)
         {
@@ -573,36 +585,53 @@ class Completion : public QObject
             int kind = closes.indexOf(code[i]);
             if(kind < 0) continue;
             if(!stack.isEmpty() && code[stack.last()] == opens[kind]) stack.removeLast();
-            else unmatched.append(i);
+            else if(unmatched.size() < 100) unmatched.append(i);
         }
-        unmatched.append(stack);
-        if(unmatched.isEmpty()) return false;
+        unmatched.append(stack.mid(0,100));
+        if(unfinished >= 0) unmatched.append(unfinished);
         std::sort(unmatched.begin(),unmatched.end());
         int line = 0, start = 0;
-        for(int at : unmatched.mid(0,100))
+        for(int at : unmatched)
         {
+            if(issues.size() >= 100) break;
             while(start < at)
             {
-                int next = graph->main.indexOf('\n',start);
+                int next = source.indexOf('\n',start);
                 if(next < 0 || next >= at) break;
                 start = next+1;
                 ++line;
             }
-            int column = graph->main.mid(start,at-start).toUtf8().size();
-            markError({line,column,QString("Unmatched '%1'").arg(code[at])});
+            EditorDiagnostic issue;
+            if(at != unfinished) issue.message = QString("Unmatched '%1'").arg(code[at]);
+            else if(source[at] == '/') issue.message = "Unterminated block comment";
+            else if(source[at] == '\'') issue.message = "Unterminated character literal";
+            else issue.message = "Unterminated string literal";
+            if(module)
+            {
+                issue.line = module->line-1;
+                issue.module = directory().relativeFilePath(module->path);
+                issue.moduleLine = line;
+                issue.moduleColumn = module->original.mid(start,at-start).toUcs4().size();
+            }
+            else
+            {
+                issue.line = line;
+                issue.column = source.mid(start,at-start).toUtf8().size();
+            }
+            markError(issue);
         }
-        publish();
-        return true;
     }
 
     void check()
     {
         if(!diagnostics || debounce.isActive()) return;
         if(!graph || graph->main.size() > 1024*1024) return;
-        if(checkDelimiters()) return;
-        if(graph->cycleLine)
-        {
+        checkStructure(graph->main);
+        if(graph->cycleLine && issues.size() < 100)
             markError({graph->cycleLine-1, 0, "Circular import involving " + graph->cyclePath});
+        for(const auto &module : graph->modules) checkStructure(module.code,&module);
+        if(!issues.isEmpty())
+        {
             publish();
             return;
         }
@@ -739,7 +768,7 @@ class Completion : public QObject
         int line = issue.line;
         if(line < 0 || line >= editor->lines()) return;
         if(!issues.isEmpty() && issues.last().line == line && issues.last().column == issue.column &&
-           issues.last().moduleLine == issue.moduleLine && issues.last().moduleColumn == issue.moduleColumn)
+           issues.last().module == issue.module && issues.last().moduleLine == issue.moduleLine && issues.last().moduleColumn == issue.moduleColumn)
         {
             issues.last().message += " " + issue.message;
             return;
@@ -818,6 +847,7 @@ class Completion : public QObject
         int arg = 0;
         if(call)
         {
+            before = editor->text(0,pos);
             auto masked = codeOnly(before);
             int open = masked.size()-1;
             if(before.endsWith(','))
@@ -831,6 +861,7 @@ class Completion : public QObject
             }
             if(open < 0) return;
             before.truncate(open);
+            before = before.trimmed();
         }
         QString word = token.match(before).captured(1);
         before.chop(word.size());
@@ -861,6 +892,7 @@ class Completion : public QObject
             }
             if(!manual && word.size() < 2) return;
         }
+        if(!call && before.endsWith('.')) before = prefix.left(prefix.size()-word.size());
         QString expr = receiver(before);
         if(before.endsWith('.') && expr.isEmpty()) return;
         auto options = symbols.options(expr);
@@ -966,6 +998,45 @@ class Completion : public QObject
                     file.offsets.append(offset);
             }
         }
+        // Resolve each open importer against its own dependencies. A type
+        // with the same spelling in a different module is a different symbol.
+        auto currentPath = QFileInfo(path).canonicalFilePath();
+        if(key.first.isEmpty()) key.first = currentPath;
+        QSet<QString> seen{currentPath};
+        for(const auto &module : sources.modules) seen.insert(module.path);
+        if(!key.first.isEmpty() && lookupEditor)
+        for(auto tab : editor->window()->findChildren<Editor *>())
+        {
+            if(tab == editor) continue;
+            QString candidate;
+            for(auto child : tab->children())
+                if(auto completion = dynamic_cast<Completion *>(child))
+                    if(completion->filePath) candidate = QFileInfo(completion->filePath()).canonicalFilePath();
+            if(candidate.isEmpty() || seen.contains(candidate) || lookupEditor(candidate) != tab) continue;
+            seen.insert(candidate);
+            auto source = tab->text();
+            if(!source.contains(word) || !source.contains("@import")) continue;
+            SourceGraph imports(source,QFileInfo(candidate).absoluteDir(),candidate);
+            if(!imports.complete) continue;
+            CompletionContext symbols(combined);
+            bool reaches = false;
+            for(const auto &module : imports.modules)
+            {
+                if(module.path == key.first) reaches = true;
+                symbols.parse(codeOnly(module.path == currentPath ? text : module.original),0,module.path);
+            }
+            if(!reaches) continue;
+            Document consumer{candidate,source,codeOnly(source),{},tab};
+            symbols.parse(consumer.code,0);
+            auto matches = token.globalMatch(consumer.code);
+            while(matches.hasNext())
+            {
+                int offset = matches.next().capturedStart();
+                if(symbols.symbolAt(consumer.code,offset,word,candidate) == key)
+                    consumer.offsets.append(offset);
+            }
+            if(!consumer.offsets.isEmpty()) files.append(consumer);
+        }
         files.removeIf([](const Document &file) { return file.offsets.isEmpty(); });
         return files;
     }
@@ -986,7 +1057,7 @@ class Completion : public QObject
         QDialog dialog(editor);
         dialog.setWindowTitle("Preview Rename");
         auto layout = new QVBoxLayout(&dialog);
-        layout->addWidget(new QLabel(QString("Rename %1 to %2 in the current document and its local imports.\n"
+        layout->addWidget(new QLabel(QString("Rename %1 to %2 in the documents listed below.\n"
             "Changes stay unsaved. Undo separately in each affected tab.").arg(word,name)));
         auto list = new QListWidget;
         layout->addWidget(list);

@@ -39,6 +39,7 @@ class CompletionContext
         int start = 0;
         QString owner;
         bool classBody = false;
+        bool loopHeader = false;
         QHash<QString, QString> variables;
         QHash<QString, int> locations;
         QSet<QString> restricted;
@@ -121,8 +122,8 @@ public:
             }
         }
         static const QRegularExpression tokens(
-            R"((\b(?:(?:public|private|protected|static)\s+)*(?:fun|function)\s+(?:static\s+)?)(\w+(?:\[\])*)\s+(\w+)\s*\(([^(){};]*)\)\s*\{|[{}]|\b(?:global\s+|public\s+|private\s+|protected\s+)?(static\s+)?(\w+)\s+@?\s*(\w+)((?:\s*\[[^;{}\]]*\])*))");
-        static const QRegularExpression param(R"((\w+)\s+@?\s*(\w+)(\s*\[\])?)");
+            R"((\b(?:(?:public|private|protected|static)\s+)*(?:fun|function)\s+(?:static\s+)?)(\w+(?:\[\])*)\s+(\w+)\s*\(([^(){};]*)\)\s*\{|[{}]|\bfor\s*\(|\b(?:global\s+|public\s+|private\s+|protected\s+)?(static\s+)?(\w+)\s+@?\s*(\w+)((?:\s*\[[^;{}\]]*\])*))");
+        static const QRegularExpression param(R"((\w+)\s+@?\s*(\w+)((?:\s*\[\])*))");
         scopes = {Scope()};
         scopes.first().variables = {{"me","Shred"}, {"adc","ADC"}, {"dac","DAC"}, {"blackhole","UGen"}};
         auto matches = tokens.globalMatch(code);
@@ -142,12 +143,35 @@ public:
             auto m = matches.next();
             if(!imported && !captured && m.capturedStart() >= cursor) capture();
             auto &scope = scopes.last();
-            if(m.captured() == "}")
+            if(m.captured().endsWith('('))
+            {
+                int pos = m.capturedEnd(), depth = 1;
+                while(pos < code.size() && depth)
+                {
+                    if(code[pos] == '(') ++depth;
+                    if(code[pos] == ')') --depth;
+                    ++pos;
+                }
+                while(pos < code.size() && code[pos].isSpace()) ++pos;
+                if(!depth && pos < code.size() && code[pos] == '{')
+                {
+                    Scope header;
+                    header.loopHeader = true;
+                    header.owner = scope.owner;
+                    scopes.append(header);
+                }
+            }
+            else if(m.captured() == "}")
             {
                 if(scopes.size() > 1)
                 {
                     if(!imported) closeScope(scope, m.capturedStart());
                     scopes.removeLast();
+                    if(scopes.last().loopHeader)
+                    {
+                        if(!imported) closeScope(scopes.last(),m.capturedStart());
+                        scopes.removeLast();
+                    }
                 }
             }
             else if(m.captured() == "{")
@@ -185,7 +209,7 @@ public:
                 while(params.hasNext())
                 {
                     auto p = params.next();
-                    declare(next, p.captured(2), p.captured(1) + (p.captured(3).isEmpty() ? "" : "[]"),
+                    declare(next, p.captured(2), p.captured(1) + QString("[]").repeated(p.captured(3).count('[')),
                             m.capturedStart(4) + p.capturedStart(2));
                 }
                 scopes.append(next);
@@ -201,10 +225,12 @@ public:
                     {
                         prefix.chop(prefix.endsWith("@=>") ? 3 : 2);
                         prefix = prefix.trimmed();
-                        auto value = prefix.endsWith("\"\"") ? QString("\"\"") : trailingExpression(prefix);
+                        static const QRegularExpression boundary("[;{}]|=>");
+                        auto value = prefix.section(boundary,-1).trimmed();
                         auto saved = variables;
                         for(const auto &frame : scopes) variables.insert(frame.variables);
                         auto inferred = infer(value, 0);
+                        if(inferred.isEmpty()) inferred = infer(trailingExpression(prefix),0);
                         variables = saved;
                         if(!inferred.isEmpty()) type = inferred;
                     }
@@ -224,10 +250,31 @@ public:
                 // A loop header has a lifetime different from its enclosing braces.
                 static const QRegularExpression loop(R"(\bfor\s*\([^)]*$)");
                 if(m.captured().startsWith("global ") || m.captured().startsWith("static ") ||
-                   loop.match(code.mid(qMax(0, int(m.capturedStart())-512),
-                                       qMin(512, int(m.capturedStart())))).hasMatch())
+                   (!scope.loopHeader && loop.match(code.mid(qMax(0, int(m.capturedStart())-512),
+                                       qMin(512, int(m.capturedStart())))).hasMatch()))
                     scope.restricted.insert(name);
                 declare(scope, name, type, m.capturedStart(7));
+                // Only consume a comma list in a standalone local declaration.
+                int prev = m.capturedStart();
+                while(prev && code[prev-1].isSpace()) --prev;
+                if(imported || scope.classBody || scope.restricted.contains(name) ||
+                   (prev && !QString(";{}").contains(code[prev-1]))) continue;
+                static const QRegularExpression extra(R"(\s*,\s*@?\s*([A-Za-z_]\w*)((?:\s*\[[^;{}\]]*\])*))");
+                int at = m.capturedEnd();
+                QList<QRegularExpressionMatch> siblings;
+                while(at < code.size())
+                {
+                    auto next = extra.match(code,at,QRegularExpression::NormalMatch,
+                                            QRegularExpression::AnchorAtOffsetMatchOption);
+                    if(!next.hasMatch()) break;
+                    siblings.append(next);
+                    at = next.capturedEnd();
+                }
+                while(at < code.size() && code[at].isSpace()) ++at;
+                if(at < code.size() && code[at] == ';')
+                    for(const auto &item : siblings)
+                        declare(scope,item.captured(1),m.captured(6) +
+                                QString("[]").repeated(item.captured(2).count('[')),item.capturedStart(1));
             }
         }
         if(!imported)
@@ -390,10 +437,70 @@ public:
     {
         if(depth > 24) return {};
         static const QRegularExpression integer(R"(^[+-]?\d+$)");
-        static const QRegularExpression decimal(R"(^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$)");
+        static const QRegularExpression decimal(R"(^[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)$)");
         if(value == "\"\"") return "string";
         if(integer.match(value).hasMatch()) return "int";
         if(decimal.match(value).hasMatch()) return "float";
+        if(value.startsWith('[') && value.endsWith(']') && opening(value,value.size()-1) == 0)
+        {
+            QString element;
+            for(const auto &item : splitOuter(value.mid(1,value.size()-2),','))
+            {
+                auto next = infer(item,depth+1);
+                if(next.isEmpty() || (!element.isEmpty() && element != next)) return {};
+                element = next;
+            }
+            return element+"[]";
+        }
+        // Split at the rightmost operator of the lowest precedence, skipping
+        // balanced calls, indexing, signs and scientific notation.
+        static const QString operators = "+-*/%";
+        int split = -1;
+        for(int i = value.size()-1; i > 0; --i)
+        {
+            auto ch = value[i];
+            if(ch == ')' || ch == ']')
+            {
+                i = opening(value,i);
+                if(i < 0) return {};
+                continue;
+            }
+            if(!operators.contains(ch)) continue;
+            int prev = i-1;
+            while(prev >= 0 && value[prev].isSpace()) --prev;
+            if(prev < 0 || operators.contains(value[prev])) continue;
+            if((ch == '+' || ch == '-') && prev > 0 && value[prev].toLower() == 'e' &&
+               value[prev-1].isDigit() && i+1 < value.size() && value[i+1].isDigit()) continue;
+            if(ch == '+' || ch == '-') { split = i; break; }
+            if(split < 0) split = i;
+        }
+        if(split > 0)
+        {
+            auto a = infer(value.left(split).trimmed(),depth+1);
+            auto b = infer(value.mid(split+1).trimmed(),depth+1);
+            if(a.isEmpty() || b.isEmpty()) return {};
+            auto op = value[split];
+            if(op == '+' && (a == "string" || b == "string")) return "string";
+            if((a == "float" || a == "int") && (b == "float" || b == "int"))
+                return a == "float" || b == "float" ? "float" : "int";
+            if((a == "time" || a == "dur") && b == "dur")
+            {
+                if(op == '/') return "float";
+                if(op == '%') return "dur";
+                if(op == '+' || op == '-') return a;
+            }
+            if(a == "time" && b == "time" && op == '-') return "dur";
+            if(a == "dur" && b == "time" && op == '+') return "time";
+            if(a == "dur" && (b == "float" || b == "int") && (op == '*' || op == '/')) return "dur";
+            if(b == "dur" && (a == "float" || a == "int") && op == '*') return "dur";
+            return {};
+        }
+        if(value.startsWith('-') || value.startsWith('+')) return infer(value.mid(1).trimmed(),depth+1);
+        auto cast = splitOuter(value,'$');
+        if(cast.size() > 1 && types.contains(cast.last())) return cast.last();
+        if(value.contains("::") && splitOuter(value,':').size() == 3) return "dur";
+        if(value == "now") return "time";
+        if(value == "pi") return "float";
         if(value.startsWith("new ")) value = value.mid(4).trimmed();
         bool shared;
         return resolve(value, shared, depth+1);

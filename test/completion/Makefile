@@ -10,3 +10,10 @@ check-completion: $(OBJECTS)
 check-runtime: $(OBJECTS)
 	$(CXX) $(CXXFLAGS) $(INCPATH) ../test/completion/runtime.cpp $(filter-out qt-build/main.o,$(OBJECTS)) $(LIBS) -lQt6Test -o qt-build/check-runtime
 	QT_QPA_PLATFORM=offscreen qt-build/check-runtime
+
+.PHONY: check-realtime
+check-realtime: qt-build/check-realtime
+	bash ../test/completion/virtual-audio.sh qt-build/check-realtime
+
+qt-build/check-realtime: ../test/completion/realtime.cpp $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $(INCPATH) $< $(filter-out qt-build/main.o,$(OBJECTS)) $(LIBS) -lQt6Test -o $@

@@ -56,7 +56,9 @@ The editor looks for a unique candidate within one insertion, deletion, substitu
 
 Editing a document clears its old results immediately. Live diagnostics also recheck importing documents when an open dependency changes. Closing a tab removes its results. Disable **Live Diagnostics** in the editor context menu to stop checks for one tab. Hiding the panel leaves checking enabled.
 
-The editor can report up to 100 unmatched parentheses, brackets and braces together. It ignores delimiters in comments and quoted literals. Once delimiters balance, it displays the locations returned by the compiler, combining related messages at a single location. The compiler can stop after its first blocking error in each document. Fixing that error may reveal more on the next check.
+Before compiling, the editor checks the active document and its resolved local imports for unmatched parentheses, brackets and braces, unterminated strings and character literals, and unclosed block comments. Delimiters inside comments and quoted literals, including backtick strings, are ignored. Each check lists up to 100 structural problems across the document and its dependencies. The editor marks the import line for a dependency problem. The Problems panel shows the file and position inside the dependency, and **F8** opens that location.
+
+Once these checks pass and imports resolve, the editor displays the locations returned by the compiler, combining related messages at a single location. The compiler can stop after its first blocking error in each document. Fixing that error may reveal more on the next check.
 
 ## Find references and rename
 
@@ -71,15 +73,15 @@ fun void display(int count) { <<< count >>>; }
 
 Press **F2** on the first `count`. The prompt reports three places. Enter `total` to change the declaration, increment and final variable reference. The parameter, its use inside the function and the quoted string keep their original spelling. Undo once to revert the whole change.
 
-For variables and parameters, the editor tracks brace scopes and ignores comments, quoted text and names after a dot. Explicitly global variables are excluded. Loop headers, multiple declarations in one statement, unbraced control flow and incomplete code may defeat scope detection.
+For variables and parameters, the editor tracks brace scopes and ignores comments, quoted text and names after a dot. Explicitly global variables are excluded. Simple local declarations such as `SinOsc osc, bank[2];` track each name and its array dimensions separately. An index declared in a `for` header stays in scope through its braced body. After the closing brace, the editor resolves the outer declaration again. Unbraced control flow and incomplete code may defeat scope detection.
 
 ### Rename across local imports
 
-Start in the document that imports the other files. **Shift+F12** searches the current document and the local source files reachable through its imports for recognized classes, functions, methods and fields. Selecting an imported result opens the destination. The search does not include unrelated tabs or other files that import the current document.
+**Shift+F12** searches the current document and the local source files reachable through its imports for recognized classes, functions, methods and fields. Selecting an imported result opens the destination. You can also start at a public class or member declaration. The editor checks other open, uniquely identified writable tabs in the same window for direct or indirect imports of the defining file. It resolves each caller against its own import tree. Closed callers, untitled tabs, incomplete import trees and callers outside the supported local import paths can be missed. Open the callers you want to check before using **Shift+F12** or **F2**.
 
 With the three files in [Navigate a dependency chain](#navigate-a-dependency-chain), place the caret on `play` in `main.ck` and press **F2**. Enter `playNote`. Check the preview for the call in `main.ck` and the declaration in `Lead.ck`. Cancel to leave the text untouched or accept to edit the affected tabs. Renaming a class leaves filenames and quoted import paths intact.
 
-* Save imported documents before starting. The search uses their saved contents and the active editor buffer. If an affected tab is unavailable, read-only or differs from the preview snapshot, the operation stops before applying edits. Some tabs may already have opened.
+* Save imported documents before starting. The search uses saved dependencies, the active editor buffer and the current text of open callers. If an affected tab is unavailable, read-only or differs from the preview snapshot, the operation stops before applying edits. Some tabs may already have opened.
 * Changes remain unsaved. Review and save each affected tab. Save each edited dependency before running the program. To revert the operation, undo once in each changed tab.
 * Overloads declared by the same owner are renamed together. Inherited calls can resolve to the base declaration. Overrides are separate symbols. Check overrides and callers outside the import tree manually.
 * The editor rejects invalid identifiers, common reserved names, known types and names already used in affected documents. This conservative check may reject a name used in an unrelated scope.
@@ -157,6 +159,19 @@ voice.freq();
 
 Type `pick(mixHz(1, 2)).` or `voice.` to see oscillator members. The editor uses the declared return type of `mixHz` to select the float overload. Commas inside nested calls and quoted strings do not separate the outer arguments. Method returns such as `pick(voice.freq())` and indexed values such as `grid[1][0]` also participate in matching.
 
+Calls can span several lines. Typing a comma on a continuation line updates the signature hint for the enclosing call. Try typing a dot after the closing parenthesis in this example.
+
+```chuck
+pick(
+    mixHz(2,
+          3)
+)
+```
+
+The editor also infers argument types from common arithmetic expressions, scientific notation, explicit casts and time calculations. For example, `pick(2 + 3.0 * 4)` selects the float overload, while `pick((2 + 3.0) $ int)` selects the integer overload. Dividing `now` by `1::second` yields a float.
+
+For `auto` declarations, the editor can infer the element type of an array literal when all elements have the same known type. It also tracks each dimension of array parameters. Inside a function with a `SinOsc grid[][]` parameter, typing `grid[0][1].` shows oscillator members.
+
 For class arguments, the editor tries exact matches, numeric promotion, base classes, then base classes with numeric promotion. When several base classes match in the same pass, the smallest total inheritance distance wins. For example, if `Leaf` extends `Child` and `Child` extends `Parent`, passing a `Leaf` selects the `Child` overload over the `Parent` overload.
 
 ## Using the running VM
@@ -190,7 +205,7 @@ Suggestions follow declared channel metadata. A source must have output channels
 
 ## Limits
 
-The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. Inference is bounded to 24 nesting levels. It can miss declarations in complex control flow, calls spanning several lines, arithmetic expressions and conversions involving arrays. The editor uses declared return types and leaves argument validation to the compiler.
+The outline recognizes common brace scopes, parameters, simple declarations, inherited members, indexed arrays, simple call chains and some `auto` declarations such as `new SinOsc @=> auto voice;`. Inference is bounded to 24 nesting levels. It can miss declarations in complex control flow, user-defined operators and conversions involving arrays. For an `auto` declaration, the editor inspects up to 2,048 characters before the declaration. The editor uses declared return types and leaves argument validation to the compiler.
 
 Compiler checks skip buffers over 1 MiB and imports that cannot be handled by the isolated compiler, such as unresolved native modules. A literal `@import` inside a string can also suppress the check. A missing underline does not guarantee a successful build. Code depending on other running shreds may produce a diagnostic in isolation. Use the VM and Console Monitor to verify execution.
 
@@ -215,3 +230,11 @@ make -f ../test/completion/Makefile check-completion \
 ```
 
 The runtime test drives an embedded ChucK VM using in-memory audio buffers and an offscreen Qt editor. It requires no sound device. The last command additionally tests AudioIO. For a manual check, run `./miniAudicle` from `src`, try the examples above and confirm the Console Monitor receives no output from the document until you explicitly run it.
+
+### Real-time audio regression test on Linux
+
+From `src`, run `make -f ../test/completion/Makefile check-realtime` after building miniAudicle. This optional target needs Bash, D-Bus (`dbus-run-session`), PipeWire, `pipewire-pulse`, WirePlumber 0.5, `pactl`, GNU `timeout` and a build with PulseAudio support. It needs permission to create local sockets.
+
+The test starts a temporary private audio session with hardware discovery disabled. It checks that the only output is a virtual stereo sink configured for 48 kHz. The host starts with automatic sample rate selection and calculates the VM reply interval from the negotiated rate and buffer size. This avoids dividing by zero when the requested rate is still unset.
+
+The test waits for the audio clock to advance, adds a silent shred, replaces it, clears the VM and stops the host. It checks command replies, running shred count, public types and global variables along the way. The session shuts down on exit. This verifies the real-time callback path without testing physical audio devices or audible output.

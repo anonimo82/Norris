@@ -43,6 +43,23 @@ static void checkProblems(QTemporaryDir &home)
         if(!QTest::qWaitFor([&] { return list->topLevelItemCount() == n; },5000))
             qFatal("Expected %d diagnostics, got %d",n,list->topLevelItemCount());
     };
+    QFile broken(home.filePath("Broken.ck"));
+    if(!broken.open(QIODevice::WriteOnly)) qFatal("Cannot write broken dependency");
+    broken.write("<<< `[(` >>>;\n  ]\n/* unfinished");
+    broken.close();
+    first->setText("@import \"Broken.ck\"\n(\n\"unfinished");
+    expect(4);
+    if(list->topLevelItem(1)->text(3) != "Unterminated string literal" ||
+       !list->topLevelItem(2)->text(0).contains("Broken.ck") ||
+       list->topLevelItem(2)->text(1) != "2" || list->topLevelItem(2)->text(2) != "3" ||
+       list->topLevelItem(3)->text(3) != "Unterminated block comment")
+        qFatal("Wrong local or dependency diagnostics");
+    first->setText("<<< `[(` >>>;\n'X");
+    expect(1);
+    if(list->topLevelItem(0)->text(3) != "Unterminated character literal")
+        qFatal("Missing character literal diagnostic");
+    first->setText(QString(110,')'));
+    expect(100);
     first->setText("// }\n(\n[\n<<< \"}\" >>>;");
     second->setText("SinOsc osc;\nosc.freg(440);");
     expect(3);
@@ -116,6 +133,7 @@ int main(int argc, char **argv)
                           targetLine = line;
                           targetColumn = column;
                       }, [&](const QString &path) -> QsciScintilla * {
+                          if(path == home.filePath("Caller.ck")) return editor.findChild<QsciScintilla *>();
                           return path == home.filePath("Lead.ck") ? &imported : nullptr;
                       });
     editor.show();
@@ -158,6 +176,15 @@ int main(int argc, char **argv)
     type(overloads + "float hz; pick(hz)", ".fr"); check(true);
     type(overloads + "pick(unknown)", ".sig"); check(false);
     const QString nested = overloads + "fun float mixHz(float a, float b) { return a+b; } ";
+    type(nested + "pick(\n mixHz(2,\n 3)\n)", ".fr"); check(true);
+    type(nested + "mixHz(\n 1", ","); check(true,true);
+    type(overloads + "pick(now / 1::second)", ".fr"); check(true);
+    type(overloads + "pick(1e-3 + 2)", ".fr"); check(true);
+    type(overloads + "float hz; pick(2 + hz * 3)", ".fr"); check(true);
+    type(overloads + "pick((1.0+2) $ int)", ".sig"); check(true);
+    type(overloads + "2.0 * 4 => auto hz; pick(hz)", ".fr"); check(true);
+    type(overloads + "[1.0,2.0] @=> auto hz[]; pick(hz[1])", ".fr"); check(true);
+    type("fun void play(SinOsc grid[][]) { grid[0][1]", ".fr"); check(true);
     type(nested + "pick(mixHz(1, 2))", ".fr"); check(true);
     type(nested + "pick(mixHz(1, 2)) @=> auto voice; voice", ".fr"); check(true);
     type(nested + "pick(mixHz(1, 2))", ".sig"); check(false);
@@ -300,6 +327,17 @@ int main(int argc, char **argv)
     rename("delta");
     if(editor.text() != QString(scoped).replace("int value) { value++;", "int delta) { delta++;"))
         qFatal("Wrong parameter rename: %s", qPrintable(editor.text()));
+    type("int i; for(0 => int i; i < 3; i++) { <<< i >>>; } i++;", "");
+    editor.setCursorPosition(0,20);
+    rename("stepIndex");
+    if(editor.text() != "int i; for(0 => int stepIndex; stepIndex < 3; stepIndex++) { <<< stepIndex >>>; } i++;")
+        qFatal("Loop rename escaped its scope: %s",qPrintable(editor.text()));
+    type("int left, right; { int right; right++; } right++;", "");
+    editor.setCursorPosition(0,11);
+    rename("side");
+    if(editor.text() != "int left, side; { int right; right++; } side++;")
+        qFatal("Compound declaration lost its scope");
+    type("SinOsc osc, bank[2]; bank[0]", ".fr"); check(true);
     auto previewRename = [&](QString name, int count, bool apply = true) {
         QTimer::singleShot(0, &editor, [&,name,count,apply] {
             auto input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
@@ -350,6 +388,34 @@ int main(int argc, char **argv)
        !imported.text().contains("class Solo")) qFatal("Wrong class rename");
     if(!file.open(QIODevice::ReadOnly) || file.readAll()!=library.toUtf8()) qFatal("Rename wrote to disk");
     file.close();
+    {
+        QFile mainFile(home.filePath("main.ck"));
+        if(!mainFile.open(QIODevice::WriteOnly)) qFatal("Cannot create main.ck");
+        mainFile.write(library.toUtf8());
+        mainFile.close();
+        QFile caller(home.filePath("Caller.ck"));
+        if(!caller.open(QIODevice::WriteOnly)) qFatal("Cannot create caller");
+        caller.close();
+        QsciScintilla consumer(&editor);
+        consumer.hide();
+        installCompletion(&consumer,[&] { return caller.fileName(); },{}, {});
+        consumer.setText(QString(client).replace("Lead.ck","main.ck"));
+        editor.setText(library);
+        editor.setCursorPosition(0,library.indexOf("play"));
+        previewRename("startVoice",2);
+        if(!consumer.text().contains("v.startVoice()") || !consumer.text().contains("o.play()"))
+            qFatal("Reverse import rename missed its target");
+        editor.undo();
+        consumer.undo();
+        QFile bridge(home.filePath("Bridge.ck"));
+        if(!bridge.open(QIODevice::WriteOnly)) qFatal("Cannot create bridge");
+        bridge.write("@import \"main.ck\"\n");
+        bridge.close();
+        consumer.setText(QString(client).replace("Lead.ck","Bridge.ck"));
+        editor.setCursorPosition(0,library.indexOf("play"));
+        previewRename("triggerNote",2);
+        if(!consumer.text().contains("v.triggerNote()")) qFatal("Indirect importer missed");
+    }
     editor.customContextMenuRequested(QPoint(10,10));
     auto menu = popup();
     bool enabled = false;

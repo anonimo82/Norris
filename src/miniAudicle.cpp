@@ -951,11 +951,6 @@ t_CKBOOL miniAudicle::start_vm()
         t_CKUINT input_channels = vm_options.num_inputs;
         t_CKUINT adaptive_size = 0;
         
-        // lets make up some magic numbers...
-        vm_sleep_time = vm_options.buffer_size * 1000000 / vm_options.srate;
-        vm_sleep_max = 20;
-        vm_status_timeouts_max = vm_options.buffer_size / 100;
-        
         vm_status_timeouts = 0;
 
         // check buffer size
@@ -1039,6 +1034,17 @@ t_CKBOOL miniAudicle::start_vm()
         srate = ChuckAudio::m_sample_rate;
         buffer_size = ChuckAudio::buffer_size();
         num_buffers = ChuckAudio::num_buffers();
+        // A requested rate of zero means automatic device negotiation.
+        // Wait one actual audio buffer between VM reply polls.
+        if( !srate )
+        {
+            EM_log( CK_LOG_SYSTEM, "audio driver returned a zero sample rate" );
+            EM_poplog();
+            goto error;
+        }
+        vm_sleep_time = buffer_size * 1000000ULL / srate;
+        vm_sleep_max = 20;
+        vm_status_timeouts_max = buffer_size / 100;
         // set vm options
         set_driver( driverName.c_str() );
 
