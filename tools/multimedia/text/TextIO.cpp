@@ -1,3 +1,4 @@
+#include "../json/StateIO.h"
 // Procedural text foundation; offline Pango/Cairo layout, no markup parser.
 #include "chuck_dl.h"
 #include "../file_compat.h"

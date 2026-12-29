@@ -1,3 +1,4 @@
+#include "../json/StateIO.h"
 // Optional offline video I/O for ChucK.
 #include "chuck_dl.h"
 #include "../file_compat.h"
@@ -4216,6 +4217,14 @@ CK_DLL_MFUN(video_capture_indexed_lost) {
         p->count>p->indexedBase+p->recorded+1;
 }
 
+static void audioTrackState(mediaio::StateIO &io,VideoAudioState &v) {
+    io.integer(v.rate,1,384000);
+    io.integer(v.channels,1,8);
+    io.count(v.data,24u*1024*1024-16);
+    io.check(!v.data.empty() && v.data.size()%v.channels==0);
+    for(auto &sample:v.data) io.real(sample);
+}
+TGP_STATE_CODEC(soundtrack,videoAudioState,"VideoAudio",audioTrackState)
 CK_DLL_QUERY(VideoIO) {
     QUERY->setname(QUERY, "VideoIO");
     QUERY->begin_class(QUERY, "VideoIO", "Object");
@@ -4650,6 +4659,7 @@ CK_DLL_QUERY(VideoIO) {
     QUERY->add_mfun(QUERY,video_writer_audio_frames,"int","audioFrames");
     if(!QUERY->end_class(QUERY)) return FALSE;
     QUERY->begin_class(QUERY,"VideoAudio","Object");
+    TGP_REGISTER_STATE(soundtrack);
     videoAudioOffset=QUERY->add_mvar(QUERY,"int","@videoAudioNative",FALSE);
     if(videoAudioOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,video_audio_ctor);

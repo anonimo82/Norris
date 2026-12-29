@@ -253,7 +253,7 @@ public:
         return std::next(item.begin(),n)->first;
     }
     bool add(const string &id,const string &type,const string &field={},const string &source={},
-             const string &key={},const string &value={}) {
+             const string &key={},const string &value={},const Fields &controls={}) {
         require(name(id) && name(type) && records.size()<maxItems && !records.count(id));
         Fields item{{"type",type}};
         if(field=="base64") item[field] = encode(readFile(source,limit*3/4));
@@ -266,6 +266,7 @@ public:
             require(name(key) && value.size()<=limit && valid(value));
             item["meta."+key] = value;
         }
+        for(const auto &control:controls) item["meta."+control.first]=control.second;
         size_t n = cost(id)+6;
         for(const auto &f:item) n += fieldCost(f.first,f.second);
         require(bytes+n+64<=limit && fields+item.size()<=maxFields);

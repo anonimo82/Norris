@@ -248,6 +248,7 @@
     "media-json",
     "json-raster-layers",
     "json-timelines",
-    "json-projects"
+    "json-projects",
+    "json-project-state"
   ]
 }

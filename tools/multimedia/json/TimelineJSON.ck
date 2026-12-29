@@ -150,6 +150,40 @@ class TimelineReader {
     VideoTimeline @ children[0];
     string names[0];
 
+    // One instance per resource ID during a single graph restoration.
+    Object @ assets[0];
+    string assetIDs[0];
+
+    fun Object asset(string id, string kind) {
+        if(id=="" || data.kind(id)!=kind) return null;
+        for(0=>int i;i<assetIDs.size();i++) if(assetIDs[i]==id) return assets[i];
+        Object @ result;
+        if(kind=="AudioBuffer") {
+            AudioBuffer value;
+            if(!data.restore(id,root,value)) return null;
+            value @=> result;
+        }
+        if(kind=="MidiSequence") {
+            MidiSequence value;
+            if(!data.restore(id,root,value)) return null;
+            value @=> result;
+        }
+        if(kind=="RasterImage") {
+            RasterImage value;
+            if(!data.restore(id,root,value)) return null;
+            value @=> result;
+        }
+        if(kind=="VectorImage") {
+            VectorImage value;
+            if(!data.restore(id,root,value)) return null;
+            value @=> result;
+        }
+        if(result==null) return null;
+        assetIDs << id;
+        assets << result;
+        return result;
+    }
+
     fun int number(string id, string key, int low, int high) {
         data.property(id,key) => string text;
         if(text.length()>12) { 1=>failed; return low; }
@@ -208,12 +242,14 @@ class TimelineReader {
         count(id,"tracks",256)=>int tracks;
         if(failed) return null;
         for(0=>int i;i<audioCount;i++) {
-            AudioBuffer audio;
-            if(!data.restore(data.target(id,"audio."+i),root,audio) || s.addAudio(audio)!=i) return null;
+            asset(data.target(id,"audio."+i),"AudioBuffer") $ AudioBuffer @=> AudioBuffer audio;
+            if(audio==null || audio.sampleRate()!=s.rate) return null;
+            s.audio << audio;
         }
         for(0=>int i;i<midiCount;i++) {
-            MidiSequence midi;
-            if(!data.restore(data.target(id,"midi."+i),root,midi) || s.addMidi(midi)!=i) return null;
+            asset(data.target(id,"midi."+i),"MidiSequence") $ MidiSequence @=> MidiSequence midi;
+            if(midi==null || midi.ticksPerQuarter()!=s.division) return null;
+            s.sequences << midi;
         }
         for(0=>int i;i<tracks;i++) {
             "track."+i+"." => string k;
@@ -262,15 +298,15 @@ class TimelineReader {
             count(id,k+"nested",1)=>int nested;
             if(failed || (frames>0)+vector+nested!=1 || (nested && proxies)) return null;
             for(0=>int j;j<frames+proxies;j++) {
-                RasterImage image;
                 (j<frames ? "frame."+j : "proxy."+(j-frames))=>string role;
-                if(!data.restore(data.target(id,k+role),root,image)) return null;
+                asset(data.target(id,k+role),"RasterImage") $ RasterImage @=> RasterImage image;
+                if(image==null) return null;
                 if(j<frames) s.frames << image;
                 else s.proxies << image;
             }
             if(vector) {
-                new VectorImage @=> s.generator;
-                if(!data.restore(data.target(id,k+"generator"),root,s.generator)) return null;
+                asset(data.target(id,k+"generator"),"VectorImage") $ VectorImage @=> s.generator;
+                if(s.generator==null) return null;
             }
             if(nested) {
                 video(data.target(id,k+"child"),depth+1) @=> VideoTimeline child;
@@ -325,9 +361,15 @@ public class TimelineJSON {
     Object @ bindings[0];
     string refs[0];
 
+    fun int compatibleBinding(Object value,string id) {
+        if(value==null || data.mode(id)=="NODE") return 0;
+        value.typeOfInstance().name()=>string kind;
+        return data.kind(id)==kind || (kind=="Model3D" && data.kind(id)=="ModelScene/1");
+    }
+
     // Bind an existing resource to the exact instance stored by the timeline.
     fun int bind(Object value, string id) {
-        if(value==null || data.kind(id)!=value.typeOfInstance().name() || data.mode(id)=="NODE") return 0;
+        if(!compatibleBinding(value,id)) return 0;
         for(0=>int i;i<bindings.size();i++) if(bindings[i]==value) return 0;
         bindings << value;
         refs << id;
@@ -342,7 +384,7 @@ public class TimelineJSON {
     fun int stage(TimelineWriter writer) {
         if(!writer.data.fromJSON(data.toJSON())) return 0;
         for(0=>int i;i<bindings.size();i++) {
-            if(data.kind(refs[i])!=bindings[i].typeOfInstance().name()) return 0;
+            if(!compatibleBinding(bindings[i],refs[i])) return 0;
             writer.objects << bindings[i];
             writer.ids << refs[i];
         }

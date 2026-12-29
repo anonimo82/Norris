@@ -604,6 +604,39 @@ CK_DLL_MFUN(pdf_bookmark) {
         RETURN->v_int=1;
     } catch(...) {}
 }
+static bool validPdfUri(t_CKINT target,const std::string &uri) {
+    if(target<0) {
+        if(uri.size()>2048||std::any_of(uri.begin(),uri.end(),
+           [](unsigned char ch) { return ch<=0x20||ch>=0x7f; })||
+           (uri.rfind("https://",0)!=0&&uri.rfind("http://",0)!=0&&uri.rfind("mailto:",0)!=0)) return false;
+    } else if(!uri.empty()) return false;
+    return true;
+}
+static void pdfState(mediaio::StateIO &io,PdfOptions &options) {
+    io.integer(options.first,0,127);
+    io.integer(options.end,-1,128);
+    io.check(options.end==-1 || options.end>options.first);
+    io.integer(options.maxBytes,0,std::numeric_limits<t_CKINT>::max());
+    io.integer(options.outlines,0,1);
+    io.count(options.bookmarks,1024);
+    for(auto &b:options.bookmarks) {
+        io.integer(b.page,0,127);
+        io.text(b.text,512);
+        io.check(!b.text.empty() && validText(b.text,512));
+        if(io.reading) b.target=-1;
+    }
+    io.count(options.links,4096);
+    for(auto &link:options.links) {
+        io.integer(link.page,0,127);
+        io.integer(link.target,-1,127);
+        io.real(link.x); io.real(link.y); io.real(link.width); io.real(link.height);
+        io.check(link.x>=0 && link.y>=0 && link.width>0 && link.height>0 &&
+                 link.x+link.width<=4096 && link.y+link.height<=4096);
+        io.text(link.text,2048);
+        io.check(validPdfUri(link.target,link.text));
+    }
+}
+TGP_STATE_CODEC(pdf,pdfOptions,"TextPdfOptions",pdfState)
 CK_DLL_MFUN(pdf_link) {
     RETURN->v_int=0;
     try {
@@ -615,11 +648,7 @@ CK_DLL_MFUN(pdf_link) {
         auto uri=GET_NEXT_STRING_SAFE(ARGS);
         if(!p||page<0||page>=128||target< -1||target>=128||p->links.size()>=4096||
            !(x>=0&&y>=0&&w>0&&h>0&&x+w<=4096&&y+h<=4096)) return;
-        if(target<0) {
-            if(uri.size()>2048||std::any_of(uri.begin(),uri.end(),
-               [](unsigned char ch) { return ch<=0x20||ch>=0x7f; })||
-               (uri.rfind("https://",0)!=0&&uri.rfind("http://",0)!=0&&uri.rfind("mailto:",0)!=0)) return;
-        } else if(!uri.empty()) return;
+        if(!validPdfUri(target,uri)) return;
         p->links.push_back({int(page),x,y,w,h,int(target),std::move(uri)});
         RETURN->v_int=1;
     } catch(...) {}
@@ -692,6 +721,7 @@ CK_DLL_MFUN(folio_load) {
 
 static bool registerFolio(Chuck_DL_Query *QUERY) {
     QUERY->begin_class(QUERY,"TextPdfOptions","Object");
+    TGP_REGISTER_STATE(pdf);
     pdfOptionsOffset=QUERY->add_mvar(QUERY,"int","@textPdfOptionsNative",FALSE);
     if(pdfOptionsOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,pdf_options_ctor);
