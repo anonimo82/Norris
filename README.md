@@ -89,6 +89,8 @@ The optional unified CMake build includes the following Chugins. Follow the link
 
 The modules complement the existing ChucK audio engine and [ChuGL](https://github.com/ccrma/chugl) graphics ecosystem. Supported bridges and media buffers enable interoperability without requiring every workflow to use temporary files.
 
+See [JSON media archives](tools/multimedia/json/README.md) to save snapshots, reference external files and link shared resources.
+
 ## Examples
 
 ### Process a raster image

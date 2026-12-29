@@ -244,6 +244,7 @@
     "raster-file-layers",
     "audio-file-exchange",
     "capture-transport-integration",
-    "raster-layer-effects"
+    "raster-layer-effects",
+    "media-json"
   ]
 }

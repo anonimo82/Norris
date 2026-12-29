@@ -1,5 +1,7 @@
 #include "chuck_dl.h"
 #include "keyframe.h"
+#include "../file_compat.h"
+#include <iomanip>
 #include <limits>
 #include <cstdint>
 #include <new>
@@ -47,6 +49,33 @@ CK_DLL_CTOR(curve_ctor) {
 CK_DLL_DTOR(curve_dtor) {
     delete curve(SELF,API);
     OBJ_MEMBER_UINT(SELF,curveOffset)=0;
+}
+CK_DLL_MFUN(curve_save) {
+    RETURN->v_int=0;
+    try {
+        auto *c=curve(SELF,API);
+        if(!c || c->keys.empty()) return;
+        auto path=GET_NEXT_STRING_SAFE(ARGS);
+        constexpr const char *names[]={"step","linear","smooth","easeIn","easeOut"};
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out<<std::setprecision(std::numeric_limits<double>::max_digits10);
+        for(const auto &k:c->keys) {
+            out<<k.time<<' '<<k.value<<' '<<names[static_cast<int>(k.outgoing)];
+            if(k.enter.active || k.exit.active) {
+                out<<' '<<k.enter.active<<' '<<k.enter.x<<' '<<k.enter.y
+                   <<' '<<k.exit.active<<' '<<k.exit.x<<' '<<k.exit.y;
+            }
+            out<<'\n';
+            if(!out || out.tellp()>8*1024*1024) return;
+        }
+        auto data=out.str();
+        auto *f=mediaio::openNew(path.c_str());
+        if(!f) return;
+        bool ok=std::fwrite(data.data(),1,data.size(),f)==data.size();
+        if(std::fclose(f)!=0 || !ok) std::remove(path.c_str());
+        else RETURN->v_int=1;
+    } catch(...) {}
 }
 CK_DLL_MFUN(curve_load) {
     RETURN->v_int=0;
@@ -576,6 +605,8 @@ CK_DLL_QUERY(KeyframeIO) {
     if(curveOffset==CK_INVALID_OFFSET) return FALSE;
     QUERY->add_ctor(QUERY,curve_ctor);
     QUERY->add_dtor(QUERY,curve_dtor);
+    QUERY->add_mfun(QUERY,curve_save,"int","save");
+    QUERY->add_arg(QUERY,"string","path");
     QUERY->add_mfun(QUERY,curve_load,"int","load");
     QUERY->add_arg(QUERY,"string","path");
     QUERY->add_mfun(QUERY,curve_add,"int","add");
