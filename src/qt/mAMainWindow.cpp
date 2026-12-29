@@ -48,6 +48,7 @@ U.S.A.
 #include <list>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QTabBar>
 
 
 extern const char MA_VERSION[];
@@ -97,14 +98,17 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
         pathsToOpen.append(arg);
     }
 
-    // Keep the document tab bar reserved for editable source files.
-    m_consoleMonitor = new mAConsoleMonitor(ui->monitorTabs, ma);
-    m_vmMonitor = new mAVMMonitor(ui->monitorTabs, this, ma);
-    ui->monitorTabs->addTab(m_consoleMonitor, tr("Console Monitor"));
-    ui->monitorTabs->addTab(m_vmMonitor, tr("Virtual Machine Monitor"));
-    ui->workspaceSplitter->setStretchFactor(0, 1);
-    ui->workspaceSplitter->setStretchFactor(1, 1);
-    ui->workspaceSplitter->setSizes({400, 200});
+    m_consoleMonitor = new mAConsoleMonitor(ui->tabWidget, ma);
+    m_vmMonitor = new mAVMMonitor(ui->tabWidget, this, ma);
+    auto addMonitor = [this](QWidget *monitor, const QString &title) {
+        int index = ui->tabWidget->addTab(monitor, title);
+        auto bar = ui->tabWidget->tabBar();
+        bar->setTabButton(index, QTabBar::LeftSide, nullptr);
+        bar->setTabButton(index, QTabBar::RightSide, nullptr);
+        bar->setTabToolTip(index, monitor->windowTitle());
+    };
+    addMonitor(m_consoleMonitor, tr("Console"));
+    addMonitor(m_vmMonitor, tr("VM Monitor"));
     auto vmButton = new QPushButton("VM stopped",this);
     vmButton->setFlat(true);
     vmButton->setFocusPolicy(Qt::NoFocus);
@@ -136,9 +140,7 @@ mAMainWindow::mAMainWindow(QWidget *parent) :
 
     m_docid = ma->allocate_document_id();
 
-    ui->actionAdd_Shred->setEnabled(vm_on);
-    ui->actionRemove_Shred->setEnabled(vm_on);
-    ui->actionReplace_Shred->setEnabled(vm_on);
+    updateShredActions();
     ui->actionRemove_Last_Shred->setEnabled(vm_on);
     ui->actionRemove_All_Shreds->setEnabled(vm_on);
     ui->actionAdd_All_Open_Documents->setEnabled(vm_on);
@@ -227,10 +229,11 @@ mAMainWindow::~mAMainWindow()
     // so we have to detach that object before deleting the miniAudicle
     for(int i = ui->tabWidget->count()-1; i >= 0; i--)
     {
-        mADocumentView * view = (mADocumentView *) ui->tabWidget->widget(i);
-        view->detach();
+        mADocumentView * view = qobject_cast<mADocumentView *>(ui->tabWidget->widget(i));
+        if(view) view->detach();
     }
 
+    ui->tabWidget->blockSignals(true);
     delete m_vmMonitor;
     m_vmMonitor = NULL;
     delete m_consoleMonitor;
@@ -264,8 +267,8 @@ bool mAMainWindow::shouldCloseOrQuit()
 
     for(int i = 0; i < ui->tabWidget->count(); i++)
     {
-        mADocumentView * view = (mADocumentView *) ui->tabWidget->widget(i);
-        if(view->isDocumentModified())
+        mADocumentView * view = qobject_cast<mADocumentView *>(ui->tabWidget->widget(i));
+        if(view && view->isDocumentModified())
             unsavedViews.push_back(view);
     }
 
@@ -354,6 +357,14 @@ void mAMainWindow::websiteChucKCommunity()
     QDesktopServices::openUrl(QUrl("https://chuck.stanford.edu/community/"));
 }
 
+void mAMainWindow::addDocumentTab(mADocumentView *view, const QString &title)
+{
+    auto tabs = ui->tabWidget;
+    int index = qMin(tabs->indexOf(m_consoleMonitor), tabs->indexOf(m_vmMonitor));
+    tabs->insertTab(index, view, title);
+    tabs->setCurrentWidget(view);
+}
+
 void mAMainWindow::newFile()
 {
     mADocumentView * documentView = new mADocumentView(0, "untitled", NULL, ma);
@@ -361,8 +372,7 @@ void mAMainWindow::newFile()
     QObject::connect(m_preferencesWindow, SIGNAL(preferencesChanged()),
                      documentView, SLOT(preferencesChanged()));
 
-    ui->tabWidget->addTab(documentView, QIcon(), "untitled");
-    ui->tabWidget->setCurrentIndex(ui->tabWidget->count()-1);
+    addDocumentTab(documentView, "untitled");
 
     documentView->show();
 }
@@ -409,8 +419,7 @@ void mAMainWindow::openFile(const QString &path)
             QObject::connect(m_preferencesWindow, SIGNAL(preferencesChanged()),
                              documentView, SLOT(preferencesChanged()));
 
-            ui->tabWidget->addTab(documentView, QIcon(), fileInfo.fileName());
-            ui->tabWidget->setCurrentIndex(ui->tabWidget->count()-1);
+            addDocumentTab(documentView, fileInfo.fileName());
 
             documentView->show();
 
@@ -461,8 +470,7 @@ void mAMainWindow::openExample()
                              documentView, SLOT(preferencesChanged()));
             documentView->setReadOnly(true);
 
-            ui->tabWidget->addTab(documentView, QIcon(), fileInfo.fileName());
-            ui->tabWidget->setCurrentIndex(ui->tabWidget->count()-1);
+            addDocumentTab(documentView, fileInfo.fileName());
 
             documentView->show();
 
@@ -497,7 +505,7 @@ void mAMainWindow::closeFile(int i)
 
 bool mAMainWindow::performClose(int i)
 {
-    mADocumentView * view = (mADocumentView *) ui->tabWidget->widget(i);
+    mADocumentView * view = qobject_cast<mADocumentView *>(ui->tabWidget->widget(i));
 
     if(view == NULL)
         return true;
@@ -530,7 +538,7 @@ bool mAMainWindow::performClose(int i)
 
 void mAMainWindow::saveFile()
 {
-    mADocumentView * view = (mADocumentView *) ui->tabWidget->currentWidget();
+    mADocumentView * view = qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
 
     if(view == NULL)
         return;
@@ -547,7 +555,7 @@ void mAMainWindow::saveFile()
 
 void mAMainWindow::saveAs()
 {
-    mADocumentView * view = (mADocumentView *) ui->tabWidget->currentWidget();
+    mADocumentView * view = qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
 
     if(view == NULL)
         return;
@@ -564,17 +572,27 @@ void mAMainWindow::saveAs()
     }
 }
 
+void mAMainWindow::updateShredActions()
+{
+    bool enabled = vm_on && qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
+    ui->actionAdd_Shred->setEnabled(enabled);
+    ui->actionRemove_Shred->setEnabled(enabled);
+    ui->actionReplace_Shred->setEnabled(enabled);
+}
+
 void mAMainWindow::tabSelected(int index)
 {
-    mADocumentView * currentView = (mADocumentView *) ui->tabWidget->currentWidget();
+    mADocumentView * currentView = qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
 
-    ui->actionUndo->disconnect();
-    ui->actionRedo->disconnect();
-    ui->actionCut->disconnect();
-    ui->actionCopy->disconnect();
-    ui->actionPaste->disconnect();
-    ui->actionSelect_All->disconnect();
-    ui->actionExport_as_WAV->disconnect();
+    updateShredActions();
+    for(auto action : {ui->actionClose, ui->actionSave, ui->actionSave_As})
+        action->setEnabled(currentView != nullptr);
+    for(auto action : {ui->actionUndo, ui->actionRedo, ui->actionCut, ui->actionCopy,
+                       ui->actionPaste, ui->actionSelect_All, ui->actionExport_as_WAV})
+    {
+        disconnect(action, &QAction::triggered, nullptr, nullptr);
+        action->setEnabled(currentView != nullptr);
+    }
 
     if(currentView == NULL)
     {
@@ -601,7 +619,7 @@ void mAMainWindow::tabSelected(int index)
 
 void mAMainWindow::addCurrentDocument()
 {
-    mADocumentView *currentDocument = ((mADocumentView *) ui->tabWidget->currentWidget());
+    mADocumentView *currentDocument = qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
 
     if(currentDocument != NULL)
     {
@@ -617,7 +635,7 @@ void mAMainWindow::addCurrentDocument()
 
 void mAMainWindow::replaceCurrentDocument()
 {
-    mADocumentView *currentDocument = ((mADocumentView *) ui->tabWidget->currentWidget());
+    mADocumentView *currentDocument = qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
 
     if(currentDocument != NULL)
     {
@@ -633,7 +651,7 @@ void mAMainWindow::replaceCurrentDocument()
 
 void mAMainWindow::removeCurrentDocument()
 {
-    mADocumentView *currentDocument = ((mADocumentView *) ui->tabWidget->currentWidget());
+    mADocumentView *currentDocument = qobject_cast<mADocumentView *>(ui->tabWidget->currentWidget());
 
     if(currentDocument != NULL)
     {
@@ -731,9 +749,7 @@ void mAMainWindow::toggleVM()
         vm_on = false;
     }
 
-    ui->actionAdd_Shred->setEnabled(vm_on);
-    ui->actionRemove_Shred->setEnabled(vm_on);
-    ui->actionReplace_Shred->setEnabled(vm_on);
+    updateShredActions();
     ui->actionRemove_Last_Shred->setEnabled(vm_on);
     ui->actionRemove_All_Shreds->setEnabled(vm_on);
     ui->actionAdd_All_Open_Documents->setEnabled(vm_on);
@@ -798,12 +814,12 @@ void mAMainWindow::showPreferences()
 
 void mAMainWindow::showConsoleMonitor()
 {
-    ui->monitorTabs->setCurrentWidget(m_consoleMonitor);
+    ui->tabWidget->setCurrentWidget(m_consoleMonitor);
 }
 
 void mAMainWindow::showVirtualMachineMonitor()
 {
-    ui->monitorTabs->setCurrentWidget(m_vmMonitor);
+    ui->tabWidget->setCurrentWidget(m_vmMonitor);
 }
 
 void mAMainWindow::showDeviceBrowser()

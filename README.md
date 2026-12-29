@@ -22,7 +22,7 @@ The fork includes [multimedia chugin sources](src/chuck/tools/multimedia/README.
 
 ### Qt workspace
 
-The editor opens in a single window. **Console Monitor** (Ctrl+0) and **Virtual Machine Monitor** (Ctrl+1) share a tab bar below the documents. Drag the horizontal divider to resize the two areas. The console keeps collecting output while you view the VM. Document tabs can be reordered within the editor. All tabs stay inside the main window, and the Problems panel can be hidden or shown with Ctrl+Shift+M.
+Source files, **Console** (Ctrl+0) and **VM Monitor** (Ctrl+1) share one tab bar. The editor starts on a source tab. The two monitor tabs stay open and the console keeps collecting output in the background. Drag tabs to reorder them within the main window. Tabs cannot be detached. Press Ctrl+Shift+M to show or hide the Problems panel.
 
 ### Qt editor code assistance
 

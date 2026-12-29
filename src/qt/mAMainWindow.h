@@ -99,6 +99,9 @@ protected:
     
 private:
 
+    void addDocumentTab(mADocumentView *view, const QString &title);
+    void updateShredActions();
+
     Ui::mAMainWindow *ui;
     std::list<mADocumentView *> documents;
     bool vm_on;

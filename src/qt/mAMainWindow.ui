@@ -29,22 +29,13 @@
      <number>0</number>
     </property>
     <item>
-     <widget class="QSplitter" name="workspaceSplitter">
-      <property name="orientation">
-       <enum>Qt::Vertical</enum>
+     <widget class="QTabWidget" name="tabWidget">
+      <property name="tabsClosable">
+       <bool>true</bool>
       </property>
-      <property name="childrenCollapsible">
-       <bool>false</bool>
+      <property name="movable">
+       <bool>true</bool>
       </property>
-      <widget class="QTabWidget" name="tabWidget">
-       <property name="tabsClosable">
-        <bool>true</bool>
-       </property>
-       <property name="movable">
-        <bool>true</bool>
-       </property>
-      </widget>
-      <widget class="QTabWidget" name="monitorTabs"/>
      </widget>
     </item>
    </layout>
