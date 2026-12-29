@@ -57,6 +57,7 @@ again replaces it. Use a fresh ID for a different version of an asset.
 | Kind | Representation |
 |---|---|
 | RasterImage | PNG |
+| RasterLayers | Editable .cklayers stack with groups, masks, image controls and ordered effects |
 | RasterSequence | ZIP-compressed multipage TIFF and a comma-separated `delayMs` property |
 | VectorImage | SVG, loaded as editable when supported, otherwise as rendered SVG |
 | AudioBuffer | Double-precision WAV backup |
@@ -79,6 +80,34 @@ not discovered recursively. Choose a self-contained export or archive its
 dependencies explicitly. The adapters use temporary paths owned by short-lived
 MediaJSON instances. Their internal `scratchPath(extension)` is invalidated on
 the next staging call or owner destruction.
+
+## Keep a raster stack editable
+
+Pass the stack itself to `snapshot`. A rendered RasterImage contains only
+the composite. The following example assumes a fresh working directory and
+the same imports as [example.ck](example.ck).
+
+```chuck
+RasterImage image;
+RasterLayers stack, copy;
+MediaArchive project, reopened;
+if (image.importPixels(1,1,[40,40,40,255]) &&
+    stack.addLayer(image,"Foreground",0,0)==0 &&
+    stack.configureLayerEffect(0,-1,2.0,0.0,1.0,0)==0 &&
+    project.snapshot("embedded",stack) &&
+    stack.saveNative("scene.cklayers") &&
+    project.reference("linked","RasterLayers","scene.cklayers") &&
+    reopened.fromJSON(project.toJSON()) &&
+    reopened.restore("embedded","",copy)) {
+    <<< copy.enableLayerEffect(0,0,0) >>>;
+    <<< reopened.restore("linked",".",copy) >>>;
+}
+```
+
+The embedded copy captures the current stack. The linked copy reads the
+external document at restore time. Both paths use the same
+[native layer format](../raster/README.md#editable-layer-documents).
+Use a reference if Base64 would exceed the JSON budget.
 
 ## Wire format
 

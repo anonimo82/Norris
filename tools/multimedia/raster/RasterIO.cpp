@@ -9,6 +9,9 @@
 #include "../capture/ScreenCapture.h"
 #include "../keyframe/keyframe.h"
 #include <array>
+#include <cstring>
+#include <stdexcept>
+#include <map>
 #include <vector>
 #if __has_include(<MagickWand/MagickWand.h>)
 #include <MagickWand/MagickWand.h>
@@ -1522,6 +1525,151 @@ bool layerWouldCycle(const RasterLayerState *p,uint64_t child,uint64_t parent){
     return parent!=0;
 }
 }
+namespace {
+// CKLAYERS version 1. Fixed-width little-endian words, then length-delimited
+// names and byte planes. A group has only the common header and no image.
+class LayerFile {
+    FILE *file;
+    bool reading;
+    size_t remaining=layerByteLimit;
+
+    static void check(bool valid) {
+        if(!valid) throw std::runtime_error("invalid layer document");
+    }
+    void bytes(void *data,size_t n) {
+        if(n) check((reading ? std::fread(data,1,n,file) : std::fwrite(data,1,n,file))==n);
+    }
+    uint64_t word(uint64_t value,uint64_t maximum=UINT64_MAX) {
+        unsigned char data[8];
+        if(!reading) for(unsigned i=0;i<8;i++) data[i]=static_cast<unsigned char>(value>>(8*i));
+        bytes(data,8);
+        if(reading) {
+            value=0;
+            for(unsigned i=0;i<8;i++) value|=uint64_t(data[i])<<(8*i);
+        }
+        check(value<=maximum);
+        return value;
+    }
+    t_CKINT integer(t_CKINT value) {
+        // Zigzag encoding also handles the minimum signed integer.
+        uint64_t bits=word(value>=0 ? uint64_t(value)*2 : uint64_t(-(value+1))*2+1);
+        check((bits>>1)<=uint64_t(std::numeric_limits<t_CKINT>::max()));
+        auto magnitude=static_cast<t_CKINT>(bits>>1);
+        return bits&1 ? -magnitude-1 : magnitude;
+    }
+    void real(double &value,double low,double high) {
+        static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"binary64 required");
+        uint64_t bits;
+        std::memcpy(&bits,&value,8);
+        bits=word(bits);
+        if(reading) std::memcpy(&value,&bits,8);
+        check(value>=low && value<=high);
+    }
+    void plane(std::vector<unsigned char> &data,size_t expected,bool optional=false) {
+        auto n=word(data.size(),remaining);
+        check(n==expected || (optional && !n));
+        remaining-=n;
+        if(reading) data.resize(n);
+        bytes(data.data(),n);
+    }
+    void leaf(RasterLayerEntry &e) {
+        auto &pixels=e.image.input;
+        pixels.width=word(pixels.width,8192);
+        pixels.height=word(pixels.height,8192);
+        check(rasterDimensions(pixels.width,pixels.height));
+        const size_t count=pixels.width*pixels.height;
+        plane(pixels.rgba,count*4);
+        for(size_t i=0;i<5;i++) {
+            real(e.image.controls[i],i==4 ? -1 : 0,i<3 ? 4 : 1);
+        }
+        e.blendMode=word(e.blendMode,15);
+        real(e.layerOpacity,0,1);
+        e.dissolveSeed=integer(e.dissolveSeed);
+        plane(e.mask,count,true);
+        e.maskEnabled=word(e.maskEnabled,1);
+        auto n=word(e.effects.size(),256);
+        if(reading) e.effects.resize(n);
+        for(auto &effect:e.effects) {
+            real(effect.gain,0,4);
+            real(effect.offset,-1,1);
+            real(effect.opacity,0,1);
+            effect.mode=word(effect.mode,14);
+            effect.enabled=word(effect.enabled,1);
+            plane(effect.mask,count,true);
+        }
+    }
+public:
+    LayerFile(FILE *f,bool load):file(f),reading(load) {}
+    void transfer(RasterLayerState &state) {
+        char magic[]="CKLAYERS";
+        bytes(magic,8);
+        check(std::memcmp(magic,"CKLAYERS",8)==0 && word(1)==1);
+        state.nextId=word(state.nextId);
+        check(state.nextId!=0);
+        auto n=word(state.layers.size(),layerCountLimit);
+        if(reading) state.layers.resize(n);
+        std::map<uint64_t,size_t> ids;
+        for(size_t i=0;i<n;++i) {
+            auto &e=state.layers[i];
+            e.id=word(e.id,state.nextId-1);
+            check(e.id && ids.emplace(e.id,i).second);
+            e.parentId=word(e.parentId,state.nextId-1);
+            e.group=word(e.group,1);
+            e.visible=word(e.visible,1);
+            e.locked=word(e.locked,1);
+            e.x=integer(e.x);
+            e.y=integer(e.y);
+            check(layerPosition(e.x) && layerPosition(e.y));
+            auto length=word(e.name.size(),4096);
+            if(reading) e.name.resize(length);
+            bytes(e.name.data(),length);
+            check(e.name.find(char(0))==std::string::npos);
+            if(!e.group) leaf(e);
+        }
+        if(!reading) return;
+        check(std::fgetc(file)==EOF && !std::ferror(file));
+        // Resolve forward references after reading the complete stack.
+        for(const auto &e:state.layers) {
+            auto parent=e.parentId;
+            for(size_t hops=0;parent;hops++) {
+                check(hops<n);
+                const auto &ancestor=state.layers.at(ids.at(parent));
+                check(ancestor.group);
+                parent=ancestor.parentId;
+            }
+        }
+    }
+};
+}
+
+CK_DLL_MFUN(raster_layers_save_native) {
+    RETURN->v_int=0;
+    try {
+        auto *state=layerState(SELF,API);
+        auto path=GET_NEXT_STRING_SAFE(ARGS);
+        if(!state) return;
+        auto *file=mediaio::openNew(path.c_str());
+        if(!file) return;
+        bool ok=false;
+        try { LayerFile(file,false).transfer(*state); ok=true; } catch(...) {}
+        if(std::fclose(file)!=0 || !ok) std::remove(path.c_str());
+        else RETURN->v_int=1;
+    } catch(...) {}
+}
+CK_DLL_MFUN(raster_layers_load_native) {
+    RETURN->v_int=0;
+    try {
+        auto *state=layerState(SELF,API);
+        auto path=GET_NEXT_STRING_SAFE(ARGS);
+        std::unique_ptr<FILE,decltype(&std::fclose)> file(std::fopen(path.c_str(),"rb"),std::fclose);
+        if(!state || !file) return;
+        RasterLayerState staged;
+        LayerFile(file.get(),true).transfer(staged);
+        *state=std::move(staged);
+        RETURN->v_int=1;
+    } catch(...) {}
+}
+
 CK_DLL_CTOR(raster_layers_ctor){
     OBJ_MEMBER_UINT(SELF,rasterLayerOffset)=0;
     auto *p=new(std::nothrow) RasterLayerState;
@@ -5230,6 +5378,10 @@ CK_DLL_QUERY(RasterIO) {
     QUERY->begin_class(QUERY,"RasterLayers","Object");
     rasterLayerOffset=QUERY->add_mvar(QUERY,"int","@rasterLayerNative",FALSE);
     if(rasterLayerOffset==CK_INVALID_OFFSET)return FALSE;
+    QUERY->add_mfun(QUERY,raster_layers_save_native,"int","saveNative");
+    QUERY->add_arg(QUERY,"string","path");
+    QUERY->add_mfun(QUERY,raster_layers_load_native,"int","loadNative");
+    QUERY->add_arg(QUERY,"string","path");
     QUERY->add_mfun(QUERY,raster_layers_load_psd,"int","loadPSD");
     QUERY->add_arg(QUERY,"string","path");
     QUERY->add_mfun(QUERY,raster_layers_save_selection,"int","saveSelectionPNG");

@@ -118,6 +118,27 @@ RasterCapture.save(path) saves the current frame with neutral rendering controls
 
 `RasterLayers` stores independent copies of `RasterImage` buffers and controls, ordered bottom to top (index 0 is bottom). `addLayer(sourceImage,layerName,x,y)` and `duplicateLayer(index)` append and return the index or -1; `layerCount`, `removeLayer`, `moveLayer`, `layerName`/`setLayerName`, `layerVisible`/`setLayerVisible`, `layerLocked`/`setLayerLocked`, `layerPosition(index,int[2])`/`setLayerPosition`, `getLayerImage(index,destination,overwrite)` and `setLayerImage(index,sourceImage,overwrite)` provide explicit programmatic access. Mutators return 1/0. Invalid visibility/lock getters return -1; invalid name returns empty. Indices shift on removal/reordering; duplicate preserves properties including lock. Lock prevents direct removal, reorder, rename, translation and content replacement, but not visibility changes, inspection or duplication; reordering another entry may shift a locked entry's index. Pixel buffers are independent; replacing content requires overwrite=1. Limits: 1024 layers, 256 MiB raw pixel storage per stack, offsets ±8192, names up to 4096 bytes. GIM-02.01–08 foundations; nested groups, merging, flattening, and canvas adaptation GIM-01.12 remain open. Test group raster-layer-model: 46 checks.
 
+## Editable layer documents
+
+`RasterLayers.saveNative(path)` creates a new binary file, conventionally
+`.cklayers`. `RasterLayers.loadNative(path)` validates a candidate stack
+before replacing the current one. Both methods return 1 on success and 0
+on failure. Existing output files are never overwritten.
+
+Version 1 preserves stack order, internal IDs and parent links, names,
+local offsets, visibility, locks, RGBA pixels, image controls, blend modes,
+opacity, dissolve seeds, layer masks, mask activation and each effect's
+parameters, order, enabled flag and mask. It captures the current stack.
+Undo history and application state outside RasterLayers are excluded.
+
+The file begins with the eight ASCII bytes CKLAYERS and a version word.
+Integer words are little-endian 64-bit values. Signed coordinates and seeds
+use ZigZag encoding and real values use IEEE binary64. Names and byte planes
+are length-prefixed. The reader enforces the same stack, pixel and mask
+limits as editing and rejects invalid parent graphs and trailing data.
+See [JSON archives](../json/README.md#keep-a-raster-stack-editable) for
+both embedded and linked storage.
+
 ## Nested raster layer groups (F03.04)
 
 `addGroup(groupName,parentIndex)` creates an empty group (parent -1 means root). `isGroup`, `layerParent`, `setLayerParent`, `childCount`, `childAt`, `effectiveVisible`, `effectiveLocked`, `worldPosition` expose the hierarchy; group and leaf entries share the existing positional indices. Parent references internally use stable IDs; reordering/removal of other entries cannot invalidate them. Reparenting rejects cycles, non-group parents and effective locks; local offsets remain unchanged. Siblings render in their relative bottom-to-top order in the entry vector; moveLayer only reorders siblings. World offsets sum ancestor offsets, visibility and locks inherit. Locked ancestors prevent descendant edits including visibility/lock changes and duplication, but not reading. A group may be removed only when empty and cannot yet be duplicated or used as a pixel buffer. Groups count toward the 1024-entry limit. Invalid layerParent returns -2; root returns -1. GIM-02.09/.10 structural implementation; group duplication, merge, flatten, canvas adaptation remain open. Test group raster-layer-groups: 51 checks.
