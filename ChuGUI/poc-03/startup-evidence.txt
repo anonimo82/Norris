@@ -1,0 +1,43 @@
+POC-03 Linux · 73a780ee · derp-x8664
+Serie 1 profondità 3, serie 2 profondità 4.
+Ripetizione, caso, byte totali, allocazioni totali, byte diretti del sito, oggetti, offset CLI
+startup-inVUy2sM
+1 off 791118 8264 736 2 0xce4ef
+1 empty 791670 8271 1104 3 0xce4ef
+1 0 791662 8271 1104 3 0xce4ef
+1 1 791366 8269 1104 3 0xce4ef
+1 4 791670 8271 1104 3 0xce4ef
+1 loaded 791470 8271 1104 3 0xce4ef
+2 off 791126 8264 736 2 0xce4ef
+2 empty 791662 8271 1104 3 0xce4ef
+2 0 791662 8271 1104 3 0xce4ef
+2 1 791366 8269 1104 3 0xce4ef
+2 4 791662 8271 1104 3 0xce4ef
+2 loaded 791478 8271 1104 3 0xce4ef
+startup-P1sweqk0
+1 off 791118 8264 736 2 0xce4ef
+1 empty 791662 8271 1104 3 0xce4ef
+1 0 791662 8271 1104 3 0xce4ef
+1 1 791366 8269 1104 3 0xce4ef
+1 4 791662 8271 1104 3 0xce4ef
+1 loaded 791470 8271 1104 3 0xce4ef
+2 off 791118 8264 736 2 0xce4ef
+2 empty 791662 8271 1104 3 0xce4ef
+2 0 791670 8271 1104 3 0xce4ef
+2 1 791366 8269 1104 3 0xce4ef
+2 4 791670 8271 1104 3 0xce4ef
+2 loaded 791470 8271 1104 3 0xce4ef
+277b743aab3a8118f4359e453ff6e5cef347ffdb930abfa0c534d599a021b583  chuck
+5cfb43e8994613ebefd84869ac9487cdf744f3bea47e54faea9106f46abcf17c  ChuGUI_POC.chug
+5f2a2d413049c657bf8cca0f9a69df0f815419853ab3376b5ca910beb6c20e9d  RegistrationControl.chug
+b9fd0860bfa45a8653d1c1a6c3fdcdf189dff151286ed1a7eaacefb7e8bc61c3  RegistrationControl.chug
+c43b26f5e7c64be21a0358f58997c34deec6135ebd42171d954a3e08683fd511  RegistrationControl.chug
+18d2dd0806784f111b9614e14652e42203ba55327f824d72d6ee233c7b88416a  base.ck
+context=256 namespace=368
+de4da7cd0d99edf63aa2c8f8a7215d7dfbd5fdc9a7b9524635876615344a447b  original.text
+de4da7cd0d99edf63aa2c8f8a7215d7dfbd5fdc9a7b9524635876615344a447b  debug.text
+Chuck_Context::Chuck_Context()
+src/core/chuck_type.h:429
+type_engine_make_context(a_Program_*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+src/core/chuck_type.cpp:949
+6088f21014c81951ed211c131390939a9dab44e14516ac3fea5483ab87fa01e6  /home/ivano/Documents/GitHub/chuck/.project-local/chugui-published-73a780ee/startup.tar.gz

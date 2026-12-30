@@ -1,0 +1,37 @@
+POC-03 Linux · checkpoint del 30 dicembre 2026 dopo REGISTRAZIONE.txt
+
+Pubblicazione verificata su anonimo82/chuck. PR concatenate 519, 520,
+521, 522, 523 e 524. Le ultime tre sono bozze. Nessun merge. Main
+f4a33210 invariato e nessuna esecuzione Actions sui branch pubblicati.
+
+Diagnosi sul core 73a780ee, CLI ALSA 1.5.6.0-dev, ABI 10.2. Lo stesso
+script attende un secondo senza suonare né avviare Qt. Due ripetizioni
+per sei configurazioni e due profondità delle tracce, 24 processi.
+Tutti terminano con codice diagnostico 23. Nessun rapporto troncato.
+I risultati misurano il processo a fine esecuzione.
+
+Con il caricatore spento si contano due allocazioni dirette da 368 byte
+nel costruttore Chuck_Context. Con il caricatore acceso se ne contano tre
+anche in una cartella vuota. Il numero rimane tre caricando il controllo
+con zero, una o quattro classi oppure il prototipo senza aprire finestre.
+Il confronto riguarda questo specifico sito. I totali di processo variano.
+
+Il sito all'offset 0xce4ef della CLI corrisponde a new Chuck_Namespace in
+src/core/chuck_type.h:429. Conferma con simboli sulla stessa sezione .text
+di chuck_type.o, ricompilata aggiungendo -g. Gli inizi della funzione sono
+0xce430 nella CLI e 0x1c870 nel file oggetto. Offset oggetto 0x1c92f.
+Nella build Linux Chuck_Context occupa 256 byte e Chuck_Namespace 368.
+
+ChucK attiva load_external_modules anche con cartella vuota. Il contesto
+@[external] è scaricato alla fine della ricerca. Il distruttore del
+contesto conserva deliberatamente lo spazio dei nomi dopo un'importazione
+riuscita. Il percorso separato di importChugin con createNamespace attivo
+ha una nota storica sui rischi di chiusura dopo errori di compilazione.
+Non liberare anticipatamente oggetti ancora referenziati da tipi o codice.
+
+Il gate resta aperto. Nessuna modifica al core in questa diagnosi.
+Per ripetere, dalla cartella poc-03 eseguire bash startup.sh BUILD REG
+con la build di REGISTRAZIONE.txt e la directory di registration.sh.
+Ripetere con DEPTH=4. Passare entrambe le directory a check-startup.py.
+Evidenze locali in build/ChuGUI/class03-final-XgtQ6ATt e archivio
+.project-local/chugui-published-73a780ee/startup.tar.gz.
