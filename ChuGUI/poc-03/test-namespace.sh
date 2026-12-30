@@ -19,6 +19,7 @@ for mode in startup import retry; do
     if ((code)); then status=1; continue; fi
     if [[ $mode != import ]]; then
         test "$(grep -c "undefined variable 'missingProbeName'" "$log")" = 10
+        test "$(grep -c "undefined type 'RejectedProbe'" "$log")" = 10
     fi
     for marker in REUSED_OK CTOR_OK DTOR_OK; do
         count=$(grep -c "$marker" "$log")

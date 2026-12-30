@@ -24,8 +24,9 @@ int main( int argc, char ** argv )
         if( !host.init() || !host.start() ) return 2;
         std::string prefix = direct ? "" : "@import \"" + folder + "/RegistrationLifetime.chug\"; ";
         // Reject this source after loading the plugin, then use it in the same VM.
-        if( mode != "import" && host.compileCode( prefix + "LifetimeProbe item; missingProbeName => int invalid;" ) )
+        if( mode != "import" && host.compileCode( prefix + "public class RejectedProbe {} LifetimeProbe item; missingProbeName => int invalid;" ) )
             return 3;
+        if( mode != "import" && host.compileCode( "RejectedProbe leaked;" ) ) return 5;
         if( !host.compileCode( prefix + "LifetimeProbe item; "
               "if(item.read()==1 && LifetimeProbe.echoValue(37)==37) <<< \"REUSED_OK\" >>>;" ) )
             return 4;

@@ -308,6 +308,10 @@ t_CKBOOL Chuck_Compiler::importChugin( const string & path,
     // if create namespace
     if( createNamespace )
     {
+        // The registry keeps a successful chugin even if the importing source
+        // fails later. Commit its global types before checking that source.
+        if( ret ) env()->global()->commit();
+
         // unload the context
         type_engine_unload_context( this->carrier()->env );
     }

@@ -1,0 +1,36 @@
+POC-03 Linux — derp-x8664, 30 dicembre 2026
+Branch chugui/poc-03-import-retry da 994c4ddd. Piano R1, BACK-009,
+prerequisito POC-02 Linux. ChucK 1.5.6.0-dev ALSA x64, ABI 10.2.
+
+Durante scan_imports il registro conserva il chugin riuscito. Prima della
+correzione, il rollback del chiamante rimuoveva i tipi globali ma lasciava
+il modulo registrato. La riprova nella stessa VM usciva con codice 4.
+Confermare i tipi globali al successo dell'importazione con contesto
+dedicato lascia separata la compilazione successiva del sorgente utente.
+
+Ripetere come in RIEPILOGO.txt, ricompilando la CLI isolata linux-alsa
+con chuck_compile.cpp aggiornato. In test-namespace.sh startup, import
+e retry superano 10 VM ciascuno, con costruzione, uso e distruzione.
+Nei due casi con errore intenzionale, ciascuna VM rifiuta RejectedProbe
+prima del riuso di LifetimeProbe. Superati anche duplicato e chiamata.
+Suite src/test con loopback OSC 519/519. Escluso il tentativo in sandbox
+bloccato su osc01. Nessun aggiornamento dei conteggi TGP.
+
+Kit owner e procedure ESITO.txt. Superati 10 generazioni, chiusura X11
+automatizzata con audio attivo, SIGINT con adattatore (130), 100 cicli
+con evento e 100 senza, annullamento e riprova dopo saturazione.
+Nessuna verifica manuale o Windows.
+
+measure.sh e compare.py, senza soppressioni. LeakSanitizer esce 23
+anche senza chugin (791105 byte in 8264 allocazioni). Con modulo caricato
+senza GUI 790913 byte in 8264 allocazioni. A 0, 1, 100 e 300 cicli
+828307 byte in 9112 allocazioni in ciascun processo. Totali invariati,
+alcuni siti non simbolizzati. Non si può attribuire ogni residuo.
+
+600 finestre e 600 dialoghi distrutti, 58 descrittori in 60 campioni.
+Heap glibc in byte ai cicli 10, 100, 200, 300, 400, 500, 600
+11833568 11859024 11886960 11914416 11942400 12117744 12011664.
+Crescita netta di 178096 byte. Il limite a regime resta da dimostrare.
+POC-03 aperto, POC-05 fermo. Archivio locale .project-local/retry03/
+con before.log, after.log, test-live.log, live/, measure-OHbiLlQh/,
+comparison.txt, revision.patch e checksums. Esclusa la serie senza ALSA.
