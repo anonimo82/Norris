@@ -1,0 +1,37 @@
+POC-03 Linux, BACK-009, derp-x8664, 30 dicembre 2026
+Revisione b594b23f, prerequisito POC-02 Linux. Ambiente e kit owner
+come in IMPORT-RETRY.txt. Criterio di approvazione R1 macrofase 9
+per POC-03, nessun crash, deadlock o leak rilevato.
+
+Usare series.ck prodotto da measure.sh con :1200:noevent e :1200
+in processi distinti. Il secondo invia un solo evento prima dei cicli.
+Ogni processo ha distrutto 1200 finestre e 1200 dialoghi, con 58
+descrittori in ciascuno dei 120 campioni, quit e rilascio hook riusciti.
+Diminuzioni di mallinfo2().uordblks superiori a 100000 byte
+
+Evento    Cicli        Prima      Dopo
+assente   500–510   11961344  11827088
+assente  1040–1050  11974320  11831520
+presente  530–540   11974416  11830640
+presente 1080–1090  11985312  11840912
+
+Analisi separata con jemalloc già installato, solo per profilazione.
+Campionamento lg_prof_sample=0 durante la distruzione. Ignorare i valori
+mallinfo2 interposti. Alcuni processi diagnostici erano contemporanei.
+Nessuna misura di prestazioni. Il sito libX11.so.6.4.0+0x45a86 segue
+malloc(24), classe di 32 byte. Senza evento da 83 a 2403 oggetti vivi
+fra i cicli 10 e 300. Con evento da 4003 a 621 fra 500 e 600 e da
+3821 a 456 fra 1000 e 1100. Confermato il rilascio periodico in X11.
+Le osservazioni non garantiscono un limite assoluto.
+
+LeakSanitizer senza soppressioni, uscita 23 in ciascun caso.
+A 0 e 300 cicli senza evento 828156 byte in 9112 allocazioni.
+A 0 e 300 cicli con evento 828307 byte in 9112 allocazioni.
+CLI senza chugin 791105 byte in 8264 allocazioni. I carichi differiscono.
+Nessuna crescita netta dei residui nei confronti a parità di evento.
+Resta da attribuire il residuo allo spegnimento, inclusi siti del core
+presenti anche senza GUI. POC-03 aperto, POC-05 fermo.
+
+Archivio .project-local/heap03/ con run.sh, profile.sh, snapshots.c,
+audit.py, audit.txt, residual.py, residual.txt, profili e impronte.
+Confronti precedenti in .project-local/retry03/measure-OHbiLlQh/.
