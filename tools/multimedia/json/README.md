@@ -21,6 +21,24 @@ the red channel before and after the edit. The original lives in JSON, while
 the edited image lives in the PNG. The example creates that PNG in the working
 directory.
 
+[session_example.ck](session_example.ck) saves an audio session and a cue
+in a new gzip file, reopens them and edits a sample through the recovered
+session. The cue sees the edited value 0.125 while the original stays at
+0.25. Supply a fresh path on each run.
+
+```bash
+src/chuck --silent tools/multimedia/json/session_example.ck:take.json.gz
+```
+
+Choose the entry point that matches the data you need to keep.
+
+| Import | Use |
+|---|---|
+| `MediaArchive.ck` | Typed assets, properties, explicit links and native snapshots |
+| `TimelineJSON.ck` | Editable sessions, video timelines and mixers via the `data` archive |
+| `ProjectJSON.ck` | Timeline operations plus project settings, cues, scene schedules and named runtime bindings |
+| `SceneJSON.ck` | Project operations plus optional ChuGL scene libraries and collections |
+
 ## ChucK API
 
 Import `MediaTransport` for the native `MediaJSON` class. For typed snapshots
@@ -246,7 +264,7 @@ validation and exclusive creation. Python independently parses the output
 and compares extracted binary and video data with the original files.
 
 
-Run the five JSON groups with `tools/multimedia/build-and-test-linux.sh --mode Local`
+Run the six JSON groups with `tools/multimedia/build-and-test-linux.sh --mode Local`
 or `-Mode Local` on Windows. The `json-project-state` group includes
 [project round trips](project_state_test.ck) and independent native file
 references. Set `CHUGL_CHUGIN_DIR` to enable the additional
