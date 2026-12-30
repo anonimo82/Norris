@@ -251,3 +251,11 @@ or `-Mode Local` on Windows. The `json-project-state` group includes
 [project round trips](project_state_test.ck) and independent native file
 references. Set `CHUGL_CHUGIN_DIR` to enable the additional
 [scene graph probe](scene_json_test.ck).
+
+The `json-robustness` group exercises a 1,024-region project with shared
+media, nested video and external audio. It also checks failed writes, invalid
+typed roots, malformed JSON and gzip, the 4,096-resource and 65,536-field
+boundaries, and a binary payload whose Base64 encoding exceeds 64 MiB.
+The large-file test uses a temporary directory and compares extracted bytes
+with the original. Initialize a session or timeline with `create` before
+saving it. Session, video timeline and mixer roots must use node records.

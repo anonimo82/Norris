@@ -52,7 +52,10 @@ class TimelineWriter {
     }
 
     fun int session(string id, MediaTimelineSession s) {
-        if(s==null || !data.node(id,"MediaTimelineSession/1") || !number(id,"rate",s.rate)
+        MediaTimelineSession probe;
+        if(s==null || !probe.create(s.rate,s.outputChannels,s.division,s.tempo) ||
+           s.audio.size()>256 || s.sequences.size()>256 || s.tracks.size()>256 ||
+           !data.node(id,"MediaTimelineSession/1") || !number(id,"rate",s.rate)
            || !number(id,"channels",s.outputChannels) || !number(id,"division",s.division)
            || !data.setReal(id,"tempo",s.tempo) || !number(id,"audio",s.audio.size())
            || !number(id,"midi",s.sequences.size()) || !number(id,"tracks",s.tracks.size())) return 0;
@@ -71,7 +74,11 @@ class TimelineWriter {
     }
 
     fun int video(string id, VideoTimeline v, int depth) {
-        if(v==null || depth>=16 || v.sources.size()!=v.folders.size()
+        VideoTimeline probe;
+        if(v==null || depth>=16 || !probe.create(v.width,v.height,v.fpsNumerator,v.fpsDenominator,
+                                                v.pixelX,v.pixelY,v.scan) ||
+           v.sources.size()>256 || v.tracks.size()>64 || v.parents.size()>256 || v.marks.size()>4096 ||
+           v.sources.size()!=v.folders.size()
            || v.tracks.size()!=v.visible.size() || v.parents.size()!=v.folderNames.size()
            || v.audioMute.size()!=v.audioSolo.size() || v.audioMute.size()>v.sound.tracks.size()
            || !data.node(id,"VideoTimeline/1") || !number(id,"width",v.width)
@@ -89,7 +96,10 @@ class TimelineWriter {
         for(0=>int i;i<v.sources.size();i++) {
             v.sources[i] @=> VideoTimelineSource s;
             "source."+i+"." => string k;
-            if(s==null || !number(id,k+"folder",v.folders[i]) || !number(id,k+"length",s.length)
+            if(s==null || s.length<1 || s.length>1000000000 || s.frames.size()>256 ||
+               s.proxies.size()>256 || (s.nested!=null && s.proxies.size()) ||
+               (s.frames.size()>0)+(s.generator!=null)+(s.nested!=null)!=1 ||
+               !number(id,k+"folder",v.folders[i]) || !number(id,k+"length",s.length)
                || !number(id,k+"frames",s.frames.size()) || !number(id,k+"proxies",s.proxies.size())
                || !number(id,k+"vector",s.generator!=null) || !number(id,k+"nested",s.nested!=null)) return 0;
             for(0=>int j;j<s.frames.size();j++) if(!asset(id,k+"frame."+j,s.frames[j])) return 0;
@@ -234,7 +244,7 @@ class TimelineReader {
 
     fun MediaTimelineSession session(string id) {
         MediaTimelineSession s;
-        if(data.kind(id)!="MediaTimelineSession/1" ||
+        if(data.mode(id)!="NODE" || data.kind(id)!="MediaTimelineSession/1" ||
            !s.create(count(id,"rate",384000),count(id,"channels",8),count(id,"division",32767),
                      real(id,"tempo",4,1000))) return null;
         count(id,"audio",256)=>int audioCount;
@@ -266,7 +276,7 @@ class TimelineReader {
     }
 
     fun VideoTimeline video(string id, int depth) {
-        if(depth>=16 || data.kind(id)!="VideoTimeline/1") return null;
+        if(depth>=16 || data.mode(id)!="NODE" || data.kind(id)!="VideoTimeline/1") return null;
         for(0=>int i;i<names.size();i++) if(names[i]==id) return children[i];
         // An unfinished entry is a cycle, not a second copy of this sequence.
         names.size()=>int slot;
@@ -329,7 +339,7 @@ class TimelineReader {
     }
 
     fun MediaTimelineMixer mixer(string id) {
-        if(data.kind(id)!="MediaTimelineMixer/1") return null;
+        if(data.mode(id)!="NODE" || data.kind(id)!="MediaTimelineMixer/1") return null;
         MediaTimelineMixer mix;
         count(id,"strips",256)=>int strips;
         for(0=>int i;i<strips;i++) {
