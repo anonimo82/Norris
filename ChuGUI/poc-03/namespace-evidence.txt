@@ -1,0 +1,62 @@
+startup-SZ0NdFqp
+1 off 791116 8264 736 2 0xce4ef
+1 empty 791116 8264 736 2 0xce4ef
+1 0 791116 8264 736 2 0xce4ef
+1 1 790820 8262 736 2 0xce4ef
+1 4 791116 8264 736 2 0xce4ef
+1 loaded 790924 8264 736 2 0xce4ef
+2 off 791088 8263 736 2 0xce4ef
+2 empty 791096 8263 736 2 0xce4ef
+2 0 791088 8263 736 2 0xce4ef
+2 1 790828 8262 736 2 0xce4ef
+2 4 791124 8264 736 2 0xce4ef
+2 loaded 790932 8264 736 2 0xce4ef
+measure-1useIaB3
+bare 791116 8264 157
+loaded 790924 8264 156
+0 828414 9112 238
+1 828414 9112 247
+100 828414 9112 238
+300 828406 9112 238
+heap (cycle,bytes) [(10, 11835600), (100, 11861088), (200, 12032736), (300, 12060640), (400, 12088192), (500, 11999328), (600, 12030096)]
+open files [58]
+Success - all 519 tests passed!
+/home/ivano/Documents/GitHub/chuck/build/ChuGUI/namespace03-8ASbDQuC/import-wLAK4dMC
+CTOR_OK
+"CALL_OK" :(string)
+DTOR_OK
+DUPLICATE_REJECTED
+/home/ivano/Documents/GitHub/chuck/build/ChuGUI/namespace03-8ASbDQuC/lifetime-BMxswvZi
+startup exit=0
+REUSED_OK 10
+CTOR_OK 10
+DTOR_OK 10
+SHUTDOWN_OK 10
+import exit=0
+REUSED_OK 10
+CTOR_OK 10
+DTOR_OK 10
+SHUTDOWN_OK 10
+retry exit=4
+/home/ivano/Documents/GitHub/chuck/build/ChuGUI/class03-final-XgtQ6ATt/lifetime-WcDx8dnd
+startup exit=0
+REUSED_OK 10
+CTOR_OK 10
+DTOR_OK 10
+SHUTDOWN_OK 10
+import exit=0
+REUSED_OK 10
+CTOR_OK 10
+DTOR_OK 10
+SHUTDOWN_OK 10
+retry exit=4
+POC_QT_QUIT_OK
+POC_HOOK_RELEASED
+"CANCEL_PENDING" :(string)
+POC_CANCEL_RELEASED
+POC_QT_QUIT_OK
+POC_HOOK_RELEASED
+"RETRY_OK" :(string)
+1f027ef598d566b8daff905af733926edb7b028b33e0c2e3854fa4b4977189cf  /home/ivano/Documents/GitHub/chuck/build/ChuGUI/namespace03-8ASbDQuC/src/chuck
+5cfb43e8994613ebefd84869ac9487cdf744f3bea47e54faea9106f46abcf17c  /home/ivano/Documents/GitHub/chuck/build/ChuGUI/namespace03-8ASbDQuC/owner/out/chugins/ChuGUI_POC.chug
+67632a2927137681f913a8f07b213dbdae312c6f766635d9022f8d6653424bb3  /home/ivano/Documents/GitHub/chuck/.project-local/chugui-published-73a780ee/namespace.tar.gz

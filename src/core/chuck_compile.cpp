@@ -1851,6 +1851,8 @@ t_CKBOOL Chuck_Compiler::load_external_modules( const string & extension,
     Chuck_Context * context = type_engine_make_context( NULL, "@[external]" );
     // reset env - not needed since we just created the env
     env->reset();
+    // reset() leaves the global context active for the lifetime of the environment.
+    Chuck_Context * globalContext = env->context;
     // load it
     type_engine_load_context( env, context );
 
@@ -1883,6 +1885,15 @@ t_CKBOOL Chuck_Compiler::load_external_modules( const string & extension,
         dl_path = normalize_filepath( dl_path, TRUE );
         // search directory and load contents
         load_external_modules_in_directory( dl_path, extension, recursiveSearch );
+    }
+
+    // Successful imports can still refer to this namespace after the loader
+    // context goes away. Release it with the global context's other namespaces.
+    // Failed contexts already release their own namespace.
+    if( !context->has_error )
+    {
+        globalContext->new_nspc.push_back( context->nspc );
+        CK_SAFE_ADD_REF( context->nspc );
     }
 
     // clear context

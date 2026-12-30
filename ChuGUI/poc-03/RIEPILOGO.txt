@@ -1,0 +1,40 @@
+ChuGUI POC-03 Linux, 30 dicembre 2026
+Branch chugui/poc-03-core-external-namespace da f6c36dc6.
+Esperimento autorizzato sul solo spazio dei nomi del caricatore esterno.
+Nessun merge. La CLI di lavoro originale resta invariata.
+
+Il caricatore conserva lo spazio dei nomi delle importazioni riuscite
+nel contesto globale. Il meccanismo esistente lo rilascia quando viene
+distrutto l'ambiente. Il percorso di errore mantiene la gestione originale.
+Non sono cambiati i segnali, l'ABI o la semantica di @import.
+
+La differenza di 368 byte osservata in AVVIO.txt è scomparsa. Tutti i
+12 processi mostrano due oggetti al sito misurato, per un totale di 736
+byte, indipendentemente dal caricatore. Prima erano tre con il caricatore
+abilitato. Il controllo globale resta aperto. LeakSanitizer riporta ancora
+allocazioni residue anche senza chugin e termina con codice 23.
+
+519 test ChucK superati su 519. Superati i controlli di importazione,
+duplicato, chiusura X11 automatizzata, SIGINT con adattatore, annullamento
+e riprova dopo saturazione. 600 finestre e 600 dialoghi distrutti,
+58 descrittori a ogni campione. Heap variabile con salti ai cicli 140
+e 430, senza prova di un limite assoluto. Con 0, 1, 100 e 300 cicli
+il numero di allocazioni residue è sempre 9112.
+
+Confronto tra la CLI di 73a780ee e quella sperimentale. Su entrambe,
+10 VM caricano il modulo all'avvio, incontrano un errore intenzionale
+e riutilizzano il tipo. Altre 10 completano un'importazione esplicita.
+Se la prima compilazione con @import fallisce dopo il caricamento,
+la compilazione successiva nella stessa VM non ritrova il tipo.
+La prova retry restituisce 4 in entrambe le versioni. Il runner completo
+restituisce 1 per conservare questo errore. Da approfondire separatamente
+il rapporto tra registro delle importazioni e annullamento della compilazione.
+POC-03 non certificato, POC-05 fermo. Nessuna prova Windows.
+
+Riproduzione su derp-x8664 in build/ChuGUI/namespace03-8ASbDQuC.
+Da ChuGUI/poc-03 usare test-import.sh BUILD e quindi test-namespace.sh
+BUILD DIRECTORY_VALID con bash. DIRECTORY_VALID è la sottocartella valid
+della prova di importazione. Ripetere con la CLI originale come controllo.
+Per startup.sh e measure.sh vedere AVVIO.txt e REGISTRAZIONE.txt.
+Evidenze in namespace-evidence.txt e archivio locale verificato
+.project-local/chugui-published-73a780ee/namespace.tar.gz.
