@@ -249,6 +249,7 @@
     "json-raster-layers",
     "json-timelines",
     "json-projects",
-    "json-project-state"
+    "json-project-state",
+    "json-robustness"
   ]
 }

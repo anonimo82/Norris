@@ -14,7 +14,7 @@ Then load WAV with SndBuf, PNG with ChuGL Texture, OBJ with ChuGL GModel. For Ch
 
 The tool refuses existing primary output files. Assimp can create sidecar files, so use a fresh output directory for models. Conversion can lose metadata, animation, materials, transparency, audio channels or quality. Only conversions supported by the installed backend will succeed. Use offline, not on the real-time audio thread.
 
-[JSON media archives](json/README.md) combine embedded objects and external references through MediaTransport and MediaArchive.ck.
+[JSON media archives](json/README.md) support embedded and linked assets, editable timelines, project settings and optional ChuGL scene bindings. See the [single-image](json/example.ck) and [shared-session](json/session_example.ck) examples.
 
 ## Native Chugins and unified build (experimental)
 
