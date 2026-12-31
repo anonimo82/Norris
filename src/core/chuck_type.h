@@ -110,7 +110,12 @@ public:
     void pop()
     {
         assert( scope.size() != 0 );
-        // TODO: release contents of scope.back()
+        // The context keeps its own reference to temporary values.
+        if( scope.size() > 1 )
+        {
+            for( auto & entry : *scope.back() )
+                CK_SAFE_RELEASE( entry.second );
+        }
         delete scope.back(); scope.pop_back();
     }
 
@@ -426,7 +431,7 @@ public:
 public:
     // constructor
     Chuck_Context () {
-        parse_tree = NULL; stmt_doc = NULL;  nspc = new Chuck_Namespace;
+        parse_tree = NULL; stmt_doc = NULL;  nspc = new Chuck_Namespace; CK_SAFE_ADD_REF(nspc);
                       has_error = FALSE; progress = P_NONE; }
     // destructor
     virtual ~Chuck_Context();

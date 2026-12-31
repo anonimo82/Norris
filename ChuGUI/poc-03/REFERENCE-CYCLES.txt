@@ -1,0 +1,62 @@
+POC-03 Linux, BACK-009, derp-x8664, 31 dicembre 2026.
+Branch chugui/poc-03-core-reference-cycles da 6c277260.
+Stessa toolchain, ABI 10.2, build isolate normale e ASan.
+
+Prima del rilascio, il contesto globale contiene 267 tipi, 447 valori,
+236 funzioni e 2 namespace. FileIO 28 e Shred 22 funzioni con 5–6
+riferimenti ciascuna. Inventario completo in cycles03/refs.log e
+reference-inventory.txt. La prova con attesa di 30 secondi su baseline
+non modifica la memoria residua. Vedere cycles03/DELAY-RESULT.txt.
+
+La prima prova di rilascio delle scope annidate termina con SIGSEGV
+in Chuck_Value::~Chuck_Value (nested-backtrace.log).
+Il rilascio anticipato di global_context.new_values evita il crash
+nella prova minima, ma fallisce 15 test di compilazione.
+ASan nested-error-asan.log dimostra l'uso del namespace già liberato.
+Il contesto ora acquisisce un proprio riferimento al namespace e lo
+rilascia dopo i vettori posseduti. La prima verifica passa 518/519.
+ASan owned-static-asan.log individua la classe proprietaria liberata
+prima del valore. scan2_exp_decl non acquisiva owner_class, anche se
+Chuck_Value::~Chuck_Value lo rilascia. Aggiunto il riferimento.
+La variante finale conserva il rilascio delle scope annidate,
+dei valori globali prima della distruzione dei tipi e del namespace
+di contesto dopo i suoi oggetti.
+
+Suite normale 519/519, ASan 519/519 (detect_leaks=0 per accessi invalidi,
+sorgenti C++ strumentati e oggetti C ordinari). Test import e retry
+30 VM, Windowing concorrente, shutdown 1 e 10 VM superati nei controlli
+funzionali. Rapporti non soppressi LeakSanitizer:
+1 VM 206090 byte/1915 allocazioni, 10 VM 217316/2019,
+exit 23. Il calo rispetto al precedente rapporto non dimostra che
+la memoria delle VM precedenti sia stata interamente liberata.
+
+Misurazione glibc nella stessa prova, dopo distruzione:
+1 VM 4275792 byte, 10 VM 40139792, 50 VM 199538656.
+3 fd e 2 thread stabili. La crescita permane.
+Profilo jemalloc senza campionamento probabilistico, prof.dump a fine
+distruzione: 1 VM 3976648 byte e 10 VM 38031635.
+Principali differenze tra 10 e 1 VM:
+7570944 profile-vms 0x13063c Chuck_Context::new_Chuck_Type(Chuck_Env*)
+5000832 profile-vms 0x1304e3 Chuck_Context::new_Chuck_Func()
+4883616 profile-vms 0x11d003 checked_malloc
+3364704 profile-vms 0x13039f Chuck_Context::new_Chuck_Value(Chuck_Type*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+2917152 profile-vms 0x10b5d3 type_engine_scan2_func_def(Chuck_Env*, a_Func_Def_*)
+2230848 profile-vms 0x11f6b1 std::_Rb_tree_iterator<std::pair<S_Symbol_* const, Chuck_VM_Object*> > std::_Rb_tree<S_Symbol_*, std::pair<S_Symbol_* const, Chuck_VM_Object*>, std::_Select1st<std::pair<S_Symbol_* const, Chuck_VM_Object*> >, std::less<S_Symbol_*>, std::allocator<std::pair<S_Symbol_* const, Chuck_VM_Object*> > >::_M_emplace_hint_unique<std::piecewise_construct_t const&, std::tuple<S_Symbol_* const&>, std::tuple<> >(std::_Rb_tree_const_iterator<std::pair<S_Symbol_* const, Chuck_VM_Object*> >, std::piecewise_construct_t const&, std::tuple<S_Symbol_* const&>&&, std::tuple<>&&) [clone .isra.0]
+1805904 profile-vms 0xb5007 initialize_object(Chuck_Object*, Chuck_Type*, Chuck_VM_Shred*, Chuck_VM*, unsigned long) [clone .part.0]
+La memoria viva comprende allocazioni ancora raggiungibili dal
+processo. Occorre risolvere la proprietà dei riferimenti di funzioni,
+tipi, valori, AST e scope di base, anche nei contesti dei moduli.
+Nessuna certificazione del gate R1 leak.
+
+Verifiche GUI live/ e measure-NQwaHLzH/: kit, close, SIGINT con
+finestra e dialogo visibili, cancel/retry, 100 cicli con e senza
+evento riusciti. LeakSanitizer bare 297456/2753, loaded 297560/2755,
+0/1/100 cicli 294782/2730, 300 cicli 294790/2730. Lieve variazione
+di 8 byte, stesso conteggio. Nessuna soppressione. 600 finestre e
+600 dialoghi distrutti, 58 descrittori in ciascun campione.
+heap (cycle,bytes) [(10, 11059264), (100, 11084192), (200, 11110800), (300, 11138032), (400, 11166240), (500, 11195328), (600, 11089728)]
+open files [58]
+Evidenze, sorgenti diagnostici, profili e impronte in
+.project-local/cycles03/. Build normale e ASan corrispondenti alle
+modifiche tracciate, salvo commenti redazionali. Nessun test Windows.
+POC-03 aperto, POC-05 fermo. Nessun aggiornamento dei conteggi TGP.

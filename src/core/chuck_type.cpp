@@ -293,7 +293,11 @@ void Chuck_Env::cleanup()
     if( user_nspc ) CK_SAFE_RELEASE( user_nspc->parent );
     CK_SAFE_RELEASE( user_nspc );
     CK_SAFE_RELEASE( global_nspc );
-    global_context.nspc = NULL;
+    CK_SAFE_RELEASE( global_context.nspc );
+
+    // Temporary values must release their references before the built-in
+    // types are explicitly deleted below.
+    cleanup_objs_vec( global_context.new_values );
 
     // set static flag to unlock all types
     ckt_object->unlock_all();
@@ -1174,7 +1178,7 @@ t_CKBOOL type_engine_unload_context( Chuck_Env * env )
     env->nspc_stack.pop_back();
     // Code and imported types can outlive their compilation context.
     // Keep successful namespaces until the outermost context shuts down.
-    // A failed context releases its own namespace in its destructor.
+    // Each context releases its own reference in its destructor.
     if( !env->context->has_error )
     {
         env->contexts.front()->new_nspc.push_back( env->context->nspc );
@@ -6552,13 +6556,10 @@ t_CKBOOL isa_levels( const Chuck_Type & lhs, const Chuck_Type & rhs, t_CKUINT & 
 //-----------------------------------------------------------------------------
 Chuck_Context::~Chuck_Context()
 {
-    // if has error, then delete nspc.  otherwise, the nspc stays as part of
-    // the type system, since many things have been added to it
+    // Failed compilation skips dependency cleanup. In either case the
+    // context retains its namespace until the objects it owns are released.
     if( has_error )
     {
-        // release
-        CK_SAFE_RELEASE( this->nspc );
-        // done
         goto done;
     }
 
@@ -6586,6 +6587,7 @@ done:
     cleanup_objs_vec( new_values );
     cleanup_objs_vec( new_funcs );
     cleanup_objs_vec( new_nspc );
+    CK_SAFE_RELEASE( nspc );
 }
 
 

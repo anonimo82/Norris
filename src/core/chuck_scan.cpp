@@ -2706,6 +2706,7 @@ t_CKBOOL type_engine_scan2_exp_decl_create( Chuck_Env * env, a_Exp_Decl decl )
         // remember the owner
         value->owner = env->curr; CK_SAFE_ADD_REF( value->owner );
         value->owner_class = env->func ? NULL : env->class_def;
+        CK_SAFE_ADD_REF( value->owner_class );
         // set if is instanced member
         value->is_instance_member = ( env->class_def != NULL &&
                              env->class_scope == 0 &&
