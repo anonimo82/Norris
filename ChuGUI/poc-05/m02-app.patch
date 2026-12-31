@@ -1,0 +1,113 @@
+--- a/src/app.cpp
++++ b/src/app.cpp
+@@ -338,7 +338,7 @@
+     //     gameloop(app);
+     // }
+ 
+-    static void start(App* app)
++    static bool prepareWindow(App* app)
+     {
+         ASSERT(app->window == NULL);
+ 
+@@ -349,7 +349,7 @@
+             glfwSetErrorCallback(_R_glfwErrorCallback);
+             if (!glfwInit()) {
+                 log_fatal("Failed to initialize GLFW\n");
+-                return;
++                return false;
+             }
+ 
+             // Create the window without an OpenGL context
+@@ -373,21 +373,21 @@
+             if (!app->window) {
+                 log_fatal("Failed to create GLFW window\n");
+                 glfwTerminate();
+-                return;
++                return false;
+             }
+         }
+ 
+         // init graphics context
+         if (!GraphicsContext::init(&app->gctx, app->window)) {
+             log_fatal("Failed to initialize graphics context\n");
+-            return;
++            return false;
+         }
+ 
+         { // Initialize FT and builtin fonts
+             FT_Error error = FT_Init_FreeType(&app->FTLibrary);
+             if (error) {
+                 log_fatal("Failed to initialize FreeType\n");
+-                return;
++                return false;
+             }
+ 
+             R_Font* builtin_font
+@@ -476,6 +476,13 @@
+         ImGui_ImplWGPU_NewFrame();
+         ImGui_ImplGlfw_NewFrame();
+         ImGui::NewFrame();
++
++        return true;
++    }
++
++    static void start(App* app)
++    {
++        if (!prepareWindow(app)) return;
+ 
+         // main loop
+         log_trace("entering  main loop");
+@@ -502,23 +509,7 @@
+                            (u64)(NANOTIME_NSEC_PER_SEC / app->stepper_fps),
+                            nanotime_now_max(), nanotime_now, nanotime_sleep);
+         while (!glfwWindowShouldClose(app->window)) {
+-            // frame metrics ----------------------------
+-            {
+-                _calculateFPS(app->window, app->show_fps_title);
+-
+-                ++app->fc;
+-                f64 currentTime = glfwGetTime();
+-
+-                // first frame prevent huge dt
+-                if (app->lastTime == 0) app->lastTime = currentTime;
+-
+-                app->dt       = currentTime - app->lastTime;
+-                app->lastTime = currentTime;
+-            }
+-
+-            _mainLoop(app); // chuck loop
+-
+-            Arena::clear(&app->frameArena);
++            standaloneFrame(app);
+ 
+             // fixed timestep (this might be helpful for finishing box2d
+             // integration later)
+@@ -529,6 +520,28 @@
+ #endif
+ 
+         log_trace("Exiting main loop");
++    }
++
++    // One standalone iteration; the original blocking frame protocol is unchanged.
++    static void standaloneFrame(App* app)
++    {
++        // frame metrics ----------------------------
++        {
++            _calculateFPS(app->window, app->show_fps_title);
++
++            ++app->fc;
++            f64 currentTime = glfwGetTime();
++
++            // first frame prevent huge dt
++            if (app->lastTime == 0) app->lastTime = currentTime;
++
++            app->dt       = currentTime - app->lastTime;
++            app->lastTime = currentTime;
++        }
++
++        _mainLoop(app); // chuck loop
++
++        Arena::clear(&app->frameArena);
+     }
+ 
+     static void end(App* app)
