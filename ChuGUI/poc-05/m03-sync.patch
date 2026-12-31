@@ -1,0 +1,27 @@
+--- a/src/sync.cpp
++++ b/src/sync.cpp
+@@ -538,6 +538,7 @@
+ void Sync_UnregisterShred(Chuck_VM_Shred* shred);
+ int Sync_NumShredsRegistered();
+ void Sync_WaitOnUpdateDone();
++bool Sync_TryConsumeUpdateDone();
+ void Sync_SignalUpdateDone();
+ 
+ // ============================================================================
+@@ -638,6 +639,16 @@
+     shouldRender = false;
+ }
+ 
++// Shared-loop experiment: do not wait for the producer or consume an
++// unpublished frame. Standalone callers retain Sync_WaitOnUpdateDone().
++bool Sync_TryConsumeUpdateDone()
++{
++    std::unique_lock<std::mutex> lock(gameLoopLock, std::try_to_lock);
++    if (!lock.owns_lock() || !shouldRender) return false;
++    shouldRender = false;
++    return true;
++}
++
+ void Sync_SignalUpdateDone()
+ {
+     std::unique_lock<std::mutex> lock(gameLoopLock);
