@@ -30,6 +30,7 @@
 // author: Ge Wang (ge@ccrma.stanford.edu | gewang@cs.princeton.edu)
 // date: Spring 2004
 //-----------------------------------------------------------------------------
+#include "chuck_dl_import.h"
 #include "ulib_doc.h"
 #include "chuck.h"
 #include "chuck_type.h"
@@ -92,7 +93,7 @@ DLL_QUERY ckdoc_query( Chuck_DL_Query * QUERY )
     QUERY->setname( QUERY, "CKDoc" );
 
     // function
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
     // documentation string
     std::string doc;
 

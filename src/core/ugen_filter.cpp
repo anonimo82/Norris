@@ -32,6 +32,7 @@
 //         Philip L. Davidson (philipd@cs.princeton.edu)
 // date: Spring 2004
 //-----------------------------------------------------------------------------
+#include "chuck_dl_import.h"
 #include "ugen_filter.h"
 #include "chuck_type.h"
 #include "chuck_compile.h"
@@ -75,7 +76,7 @@ DLL_QUERY filter_query( Chuck_DL_Query * QUERY )
 
     Chuck_Env * env = QUERY->env();
 
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
 
     // deprecate
     type_engine_register_deprecate( env, "filter", "Filter" );

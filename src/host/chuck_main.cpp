@@ -1674,6 +1674,9 @@ t_CKBOOL go( int argc, const char ** argv )
         if( check_shell_shutdown() ) break;
     }
 
+    delete [] input;
+    delete [] output;
+
     // if chuck is still available; could have been cleaned up by shell_shutdown
     if( the_chuck != NULL )
     {

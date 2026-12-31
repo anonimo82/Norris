@@ -258,11 +258,43 @@ t_CKBOOL Chuck_Env::init()
 
 
 //-----------------------------------------------------------------------------
+// name: cleanup_objs_vec()
+// desc: clean up a VM object vector, releasing references and clearing the vec
+//-----------------------------------------------------------------------------
+void cleanup_objs_vec( std::vector<Chuck_VM_Object *> & v )
+{
+    // loop over
+    for( t_CKUINT i = 0; i < v.size(); i++ )
+    {
+        // release the object
+        CK_SAFE_RELEASE( v[i] );
+    }
+    // clear the vector
+    v.clear();
+}
+
+
+
+
+//-----------------------------------------------------------------------------
 // name: cleanup()
 // desc: clean up the Env; the opposite of init() | 1.5.0.1 (ge) added
 //-----------------------------------------------------------------------------
 void Chuck_Env::cleanup()
 {
+    // Overloads release references to types that cleanup deletes directly.
+    op_registry.clear();
+    // Namespace pre-constructors own instructions that release string literals.
+    // Destroy them before deleting the string type.
+    cleanup_objs_vec( global_context.new_nspc );
+
+    // Drop the namespace references acquired by load_user_namespace()
+    // and the environment constructor while the built-in types are live.
+    if( user_nspc ) CK_SAFE_RELEASE( user_nspc->parent );
+    CK_SAFE_RELEASE( user_nspc );
+    CK_SAFE_RELEASE( global_nspc );
+    global_context.nspc = NULL;
+
     // set static flag to unlock all types
     ckt_object->unlock_all();
 
@@ -1140,6 +1172,14 @@ t_CKBOOL type_engine_unload_context( Chuck_Env * env )
     env->curr = env->nspc_stack.back();
     // pop the namespace stack
     env->nspc_stack.pop_back();
+    // Code and imported types can outlive their compilation context.
+    // Keep successful namespaces until the outermost context shuts down.
+    // A failed context releases its own namespace in its destructor.
+    if( !env->context->has_error )
+    {
+        env->contexts.front()->new_nspc.push_back( env->context->nspc );
+        CK_SAFE_ADD_REF( env->context->nspc );
+    }
     // release the context
     CK_SAFE_RELEASE( env->context );
     // restore context
@@ -6507,25 +6547,6 @@ t_CKBOOL isa_levels( const Chuck_Type & lhs, const Chuck_Type & rhs, t_CKUINT & 
 
 
 //-----------------------------------------------------------------------------
-// name: cleanup_objs_vec()
-// desc: clean up a VM object vector, releasing references and clearing the vec
-//-----------------------------------------------------------------------------
-void cleanup_objs_vec( std::vector<Chuck_VM_Object *> & v )
-{
-    // loop over
-    for( t_CKUINT i = 0; i < v.size(); i++ )
-    {
-        // release the object
-        CK_SAFE_RELEASE( v[i] );
-    }
-    // clear the vector
-    v.clear();
-}
-
-
-
-
-//-----------------------------------------------------------------------------
 // name: ~Chuck_Context()
 // desc: ...
 //-----------------------------------------------------------------------------
@@ -7840,21 +7861,18 @@ t_CKUINT type_engine_import_mvar( Chuck_Env * env, const char * type,
         !type_engine_scan2_exp_decl( env, &exp_decl->decl ) ||
         !type_engine_check_exp_decl( env, &exp_decl->decl ) )
     {
-        // clean up locally created id list
-        // TODO 2023 1.5.0.5 -- clean up the various decls?
-        delete_id_list( thePath );
+        // release the complete temporary declaration
+        delete_exp( exp_decl );
         return CK_INVALID_OFFSET;
     }
 
     if( doc != NULL )
         var_decl->value->doc = doc;
 
-    // clean up locally created id list
-    delete_id_list( thePath );
-    // TODO 2023 1.5.0.5 -- clean up the various decls?
-
-    // return the offset
-    return var_decl->value->offset;
+    // The declaration owns the type path and the variable list.
+    t_CKUINT offset = var_decl->value->offset;
+    delete_exp( exp_decl );
+    return offset;
 }
 
 
@@ -7903,18 +7921,16 @@ t_CKBOOL type_engine_import_svar( Chuck_Env * env, const char * type,
         !type_engine_scan2_exp_decl( env, &exp_decl->decl ) ||
         !type_engine_check_exp_decl( env, &exp_decl->decl ) )
     {
-        // clean up locally created id list
-        delete_id_list( thePath );
+        // release the complete temporary declaration
+        delete_exp( exp_decl );
         return FALSE;
     }
-
-    // TODO 2023 1.5.0.5 -- clean up the various decls?
 
     if( doc != NULL )
         var_decl->value->doc = doc;
 
-    // clean up locally created id list
-    delete_id_list( thePath );
+    // release the complete temporary declaration
+    delete_exp( exp_decl );
 
     return TRUE;
 }
@@ -11357,10 +11373,15 @@ Chuck_Op_Registry::Chuck_Op_Registry()
 //-----------------------------------------------------------------------------
 Chuck_Op_Registry::~Chuck_Op_Registry()
 {
-    // remove preserve status
-    this->unpreserve();
-    // reset everything, including previously preserved
-    this->pop( 0 );
+    clear();
+}
+
+void Chuck_Op_Registry::clear()
+{
+    // Each semantics object owns its remaining overloads, including
+    // preserved entries that survive a normal stack pop.
+    for( auto & entry : m_operatorMap ) delete entry.second;
+    m_operatorMap.clear();
 }
 
 
@@ -11897,7 +11918,7 @@ void Chuck_Op_Semantics::removeAbove( t_CKUINT pushID )
         // check the mark
         if( it->second->pushID() > pushID )
         {
-            // erase while iterating | c++11 or higher
+            delete it->second;
             it = overloads.erase( it );
             // overloads.erase( it++ ); // before c++11
         }

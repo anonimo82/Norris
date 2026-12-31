@@ -470,6 +470,8 @@ public:
     t_CKBOOL unaryPostOverloadable( ae_Operator op );
 
 public:
+    // release all entries before environment teardown
+    void clear();
     // push registry stack; mark all unmarked overloads with current ID
     // returns pushID associated with this push
     t_CKUINT push();

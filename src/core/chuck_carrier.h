@@ -91,6 +91,9 @@ struct Chuck_Carrier
     std::map<WvOut *, WvOut *> stk_wvOutMap;
     #endif
 
+    // Windowing scratch storage is private to the owning VM.
+    struct Chuck_Windowing_Data * windowing = NULL;
+
     // constructor
     Chuck_Carrier() :
         chuck(NULL),

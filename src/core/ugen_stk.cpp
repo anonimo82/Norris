@@ -36,6 +36,7 @@
 //         Mark Daly (mdaly@cs.princeton.edu)
 // date: Spring 2004
 //-----------------------------------------------------------------------------
+#include "chuck_dl_import.h"
 #include "ugen_stk.h"
 #include "chuck_type.h"
 #include "chuck_vm.h"
@@ -1328,7 +1329,7 @@ void stk_srate_update_cb( t_CKUINT srate, void * userdata ) { Stk::setSampleRate
 DLL_QUERY stk_query( Chuck_DL_Query * QUERY )
 {
     Chuck_Env * env = QUERY->env();
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
 
     std::string doc;
 

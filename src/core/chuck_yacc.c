@@ -5926,7 +5926,7 @@ YY_RULE_SETUP
 case 105:
 YY_RULE_SETUP
 #line 392 "chuck.lex"
-{ adjust(); yylval.sval=alloc_str(yytext); return ID; }
+{ adjust(); yylval.sval=S_name(insert_symbol(yytext)); return ID; }
 	YY_BREAK
 case 106:
 YY_RULE_SETUP

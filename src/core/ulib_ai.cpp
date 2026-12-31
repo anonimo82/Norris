@@ -79,6 +79,7 @@
 // Synthesis in the ChucK Programming Language." /International Computer
 // Music Conference/. https://mcd.stanford.edu/publish/files/2007-icmc-uana.pdf
 //-----------------------------------------------------------------------------
+#include "chuck_dl_import.h"
 #include "ulib_ai.h"
 #include "chuck_type.h"
 #include "chuck_instr.h"
@@ -310,7 +311,7 @@ DLL_QUERY libai_query( Chuck_DL_Query * QUERY )
 
 
     // function
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
     // documentation string
     std::string doc;
 

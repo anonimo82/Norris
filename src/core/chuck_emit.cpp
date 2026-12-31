@@ -3763,6 +3763,16 @@ t_CKBOOL emit_engine_emit_exp_unary( Chuck_Emitter * emit, a_Exp_Unary unary )
 
 
 
+// A literal must remain live for every execution of its instruction.
+class Chuck_Instr_Push_String : public Chuck_Instr_Reg_Push_Imm
+{
+public:
+    Chuck_Instr_Push_String( Chuck_String * str )
+        : Chuck_Instr_Reg_Push_Imm( (t_CKUINT)str ) { str->add_ref(); }
+    ~Chuck_Instr_Push_String() { ((Chuck_String *)m_val)->release(); }
+};
+
+
 //-----------------------------------------------------------------------------
 // name: emit_engine_emit_exp_primary()
 // desc: ...
@@ -3879,7 +3889,6 @@ t_CKBOOL emit_engine_emit_exp_primary( Chuck_Emitter * emit, a_Exp_Primary exp )
         break;
 
     case ae_primary_str:
-        // TODO: fix this
         str = new Chuck_String();
         if( !str || !initialize_object( str, emit->env->ckt_string, NULL, emit->env->vm() ) )
         {
@@ -3891,10 +3900,7 @@ t_CKBOOL emit_engine_emit_exp_primary( Chuck_Emitter * emit, a_Exp_Primary exp )
             return FALSE;
         }
         str->set( exp->str );
-        temp = (t_CKUINT)str;
-        emit->append( new Chuck_Instr_Reg_Push_Imm( temp ) );
-        // add reference for string literal (added 1.3.0.2)
-        str->add_ref();
+        emit->append( new Chuck_Instr_Push_String( str ) );
         break;
 
     case ae_primary_char:

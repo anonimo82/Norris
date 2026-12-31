@@ -31,6 +31,7 @@
 //         Rebecca Fiebrink (fiebrink@cs.princeton.edu)
 // date: Summer 2007
 //-----------------------------------------------------------------------------
+#include "chuck_dl_import.h"
 #include "uana_extract.h"
 #include "chuck_type.h"
 #include "chuck_vm.h"
@@ -210,7 +211,7 @@ void uana_srate_update_cb( t_CKUINT srate, void * userdata ) { g_uana_srate = sr
 DLL_QUERY extract_query( Chuck_DL_Query * QUERY )
 {
     Chuck_Env * env = QUERY->env();
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
 
     // 1.4.2.0 (ge) | store sample rate
     g_uana_srate = QUERY->srate();

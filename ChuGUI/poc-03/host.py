@@ -1,6 +1,7 @@
 """Run one isolated Linux CLI lifecycle probe from the build directory."""
 from pathlib import Path
 import os
+import re
 import signal
 import subprocess as sp
 import sys
@@ -27,11 +28,16 @@ with path.open('x') as log:
     proc = sp.Popen(args, stdout=log, stderr=sp.STDOUT, env=env)
     try:
         if case in ('interrupt', 'close'):
-            for _ in range(100):
+            for _ in range(200 if case == "interrupt" else 100):
                 if proc.poll() is not None:
                     raise RuntimeError('early exit')
-                marker = 'INTERACTIVE:' if case == 'interrupt' else 'WINDOW_READY'
-                if marker in path.read_text():
+                data = path.read_text()
+                if case == 'interrupt':
+                    # The INTERACTIVE marker only confirms enqueueing.
+                    # Wait for the VM to observe both native widgets.
+                    if re.search(r'^METRICS\s+\d+\s+\d+\s+1\s+1\s*$', data, re.M):
+                        break
+                elif 'WINDOW_READY' in data:
                     break
                 time.sleep(.05)
             else:

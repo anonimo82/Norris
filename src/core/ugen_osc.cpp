@@ -33,6 +33,7 @@
 //         Dan Trueman (dtrueman@princeton.edu)
 // date: Summer 2004
 //-----------------------------------------------------------------------------
+#include "chuck_dl_import.h"
 #include "ugen_osc.h"
 #include "chuck_type.h"
 #include "chuck_ugen.h"
@@ -65,7 +66,7 @@ DLL_QUERY osc_query( Chuck_DL_Query * QUERY )
     // get the env
     Chuck_Env * env = QUERY->env();
 
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
 
     // register deprecate
     type_engine_register_deprecate( env, "osc", "Osc" );
@@ -1083,7 +1084,7 @@ DLL_QUERY genX_query( Chuck_DL_Query * QUERY )
     // get the env
     Chuck_Env * env = QUERY->env();
     std::string doc;
-    Chuck_DL_Func * func = NULL;
+    Chuck_DL_ImportFunc func;
 
     doc = "ported from rtcmix. See <a href=\"https://web.archive.org/web/20160628032324/http://www.music.columbia.edu/cmix/makegens.html\">\
     makegens documentation</a> \

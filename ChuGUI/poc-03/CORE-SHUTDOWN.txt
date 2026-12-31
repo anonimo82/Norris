@@ -1,0 +1,78 @@
+POC-03 Linux, BACK-009, derp-x8664, 31 dicembre 2026.
+Branch chugui/poc-03-core-shutdown da f27f5d75.
+Autorizzati interventi di memoria nel core e due buffer CLI.
+Build isolata ChucK 1.5.6.0-dev ALSA x64, ABI 10.2.
+
+Sequenza di diagnosi (stesso programma base.ck, --silent --chugin-load:off,
+LeakSanitizer senza soppressioni, profondità 3):
+baseline       700785 byte 7430 allocazioni
+stage1         335185 byte 3278 allocazioni
+stage2         306598 byte 2946 allocazioni
+stage3         225537 byte 2026 allocazioni
+stage4         223411 byte 1987 allocazioni
+stage6/7       218618 byte 1973 allocazioni
+Stage1: proprietà dei descrittori temporanei di registrazione.
+Stage2: eliminazione delle voci del registro operatori prima dei tipi.
+Stage3: dichiarazioni temporanee e wrapper dei moduli interni.
+Stage4: namespace della compilazione e allocazione client dopo accept.
+Stage6: identificatori, rilascio stringhe e namespace prima dei tipi,
+buffer audio CLI al ritorno dal ciclo principale.
+Stage7: buffer lexer, storage Windowing per VM e attesa del writer WvOut.
+Crash sperimentali intermedi documentati nei log; esclusi dai PASS.
+
+Suite stage7 ordinaria 519/519, ASan 519/519 con detect_leaks=0 per
+controllare accessi invalidi. WvOut passa anche isolatamente con ASan.
+La build ASan strumenta i sorgenti C++ e include oggetti C ordinari.
+test-shutdown.sh: sovrapposizione di due VM e array Windowing
+indipendenti, resize a 32768, 1 e 10 VM consecutive completate,
+anche con ASan. Il runner ordinario restituisce 1 perché rileva leak.
+Una VM: 218618 byte/1973 allocazioni. Dieci VM: 2095631/18860.
+Prima delle modifiche, Windowing conservato dalla prima VM falliva
+la verifica WINDOW_OK. Nella stessa prova minima 1 e 10 VM prima
+delle modifiche: 713071/7428 e 7692041/73848.
+Nessuna perdita diretta segnalata nella serie finale 1 e 10.
+test-import.sh e test-namespace.sh: startup, import e retry
+10/10 ciascuno, anche verifica del tipo utente respinto.
+
+Inventario di stage7-deep.log (ASan con LeakSanitizer attivo,
+profondità 12, aggregazione per funzione di inizializzazione):
+Function bytes allocations
+init_class_fileio 60738 553
+init_class_shred 45134 391
+init_class_vec3 29615 273
+init_class_chout 23972 211
+init_class_cherr 21689 189
+init_class_vec4 14354 137
+init_class_blob 11975 113
+init_class_vec2 11331 107
+TOTAL 218808 1974
+
+Restano cicli di riferimento fra funzioni, tipi, valori e namespace.
+La classificazione per funzione individua l'origine delle allocazioni,
+senza dimostrare quale collegamento trattenga ogni oggetto.
+Continuare con una verifica isolata del grafo di ownership, includendo
+Chuck_Scope::pop, reset, commit, i riferimenti di Chuck_Func,
+Chuck_Value, Chuck_Type e i vettori del contesto globale.
+Non rimuovere riferimenti in blocco senza verificare le dipendenze.
+
+Archivio .project-local/shutdown03/ con log per stadio, script build,
+runner7.log, runner7asan.log, test7.log, test-asan7.log,
+stage7-deep.log e indirect-inventory.txt. Nessuna validazione Windows.
+POC-03 aperto per criterio R1 leak, POC-05 fermo.
+
+Verifiche GUI stage7, live7/ e measure-hb1j1Iyt/.
+Kit 10 generazioni, close con audio attivo, annullamento/riprova,
+100 cicli con e senza evento completati. Prima prova SIGINT con
+1 finestra e 0 dialoghi, fallita per anticipo rispetto alla creazione
+del dialogo. Ripetizione con 1 finestra e 1 dialogo riuscita.
+host.py ora attende METRICS con entrambi i widget visibili; prova
+interrupt-ready superata, exit 130 e hook rilasciato.
+
+LeakSanitizer con ALSA e Qt, nessuna soppressione:
+bare 308904/2806, loaded 309008/2808, 0/1/100/300 cicli
+347524 byte in 3557 allocazioni ciascuno, exit 23.
+heap (cycle,bytes) [(10, 11294384), (100, 11320864), (200, 11349184), (300, 11375392), (400, 11403008), (500, 11431456), (600, 11324624)]
+open files [58]
+600 finestre e 600 dialoghi distrutti. I campioni heap comprendono
+una breve sovrapposizione con la ripetizione del caso SIGINT.
+Nessun conteggio TGP aggiornato. Nessuna PR, merge o Actions.

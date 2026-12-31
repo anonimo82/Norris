@@ -54,6 +54,7 @@ using namespace std;
 //-----------------------------------------------------------------------------
 extern "C" {
     extern FILE * yyin;
+    int yylex_destroy( void );
 }
 
 
@@ -106,8 +107,8 @@ t_CKBOOL chuck_parse( Chuck_CompileTarget * target )
     // if actual code was passed in
     if( target->codeLiteral != "" )
     {
-        // clean lexer
-        yyrestart( NULL );
+        // yy_scan_string installs its own buffer. A preceding restart
+        // would create a file buffer that the switch leaves behind.
         // set to initial condition | 1.5.2.4 (ge) added
         yyinitial();
         // load string (yy_scan_string will copy the C string)
@@ -155,15 +156,8 @@ t_CKBOOL chuck_parse( Chuck_CompileTarget * target )
 
 cleanup:
 
-    // flush
-    // yyflush();
-
-    // set to NULL | 1.5.0.5 (ge) added to reset yyin
-    yyin = NULL;
-
-    // clean up lexer buffer, if we used one
-    if( yyCodeBuffer )
-    { yy_delete_buffer( yyCodeBuffer ); yyCodeBuffer = NULL; }
+    // Dispose of the active file or string buffer, including on parse errors.
+    yylex_destroy();
 
     return ret;
 }
