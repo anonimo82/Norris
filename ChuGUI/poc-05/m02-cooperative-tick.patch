@@ -1,0 +1,81 @@
+--- a/src/app.cpp
++++ b/src/app.cpp
+@@ -282,6 +282,10 @@
+     // timer for fixed timestep
+     nanotime_step_data stepper;
+     int stepper_fps = 60; // default to 60fps
++
++    // Experimental shared-loop pacing (main thread only).
++    double cooperative_next_time = 0.0;
++    int cooperative_last_fps = -1;
+ 
+     // window wait events state
+     b32 should_wait_for_input;
+@@ -522,8 +526,30 @@
+         log_trace("Exiting main loop");
+     }
+ 
++    enum class CooperativeResult { idle, rendered, closing, unsupported_input_wait };
++
++    // Caller must have successfully prepared the window and own the main thread.
++    // No idle GLFW polling: ImGui input callbacks must stay in the frame protocol.
++    static CooperativeResult cooperativeFrame(App* app)
++    {
++        if (!app->window || glfwWindowShouldClose(app->window))
++            return CooperativeResult::closing;
++        if (app->should_wait_for_input)
++            return CooperativeResult::unsupported_input_wait;
++        const double now = glfwGetTime();
++        const int fps = app->stepper_fps;
++        if (fps == app->cooperative_last_fps && fps > 0 &&
++            now < app->cooperative_next_time)
++            return CooperativeResult::idle;
++        if (!Sync_TryConsumeUpdateDone()) return CooperativeResult::idle;
++        app->cooperative_last_fps = fps;
++        app->cooperative_next_time = now + (fps > 0 ? 1.0 / fps : 0.0);
++        standaloneFrame(app, true);
++        return CooperativeResult::rendered;
++    }
++
+     // One standalone iteration; the original blocking frame protocol is unchanged.
+-    static void standaloneFrame(App* app)
++    static void standaloneFrame(App* app, bool frame_acquired = false)
+     {
+         // frame metrics ----------------------------
+         {
+@@ -539,7 +565,7 @@
+             app->lastTime = currentTime;
+         }
+ 
+-        _mainLoop(app); // chuck loop
++        _mainLoop(app, frame_acquired); // chuck loop
+ 
+         Arena::clear(&app->frameArena);
+     }
+@@ -572,7 +598,7 @@
+     // App Internal Functions
+     // ============================================================================
+ 
+-    static void _mainLoop(App* app)
++    static void _mainLoop(App* app, bool frame_acquired = false)
+     {
+         // Render Loop ===========================================
+         static u64 prev_lap_time{ stm_now() };
+@@ -583,7 +609,7 @@
+         // waiting for audio synchronization (see cgl_update_event_waiting_on)
+         // (i.e., when all registered GG.nextFrame() are called on their
+         // respective shreds)
+-        Sync_WaitOnUpdateDone();
++        if (!frame_acquired) Sync_WaitOnUpdateDone();
+ 
+         // question: why does putting this AFTER time calculation cause
+         // everything to be so choppy at high FPS? hypothesis: puts time
+@@ -626,7 +652,7 @@
+             CHUGL_Kb_ZeroPressedReleased();
+ 
+             // process glfw input event queue
+-            if (app->should_wait_for_input) {
++            if (!frame_acquired && app->should_wait_for_input) {
+                 if (app->wait_for_input_timeout > 0)
+                     glfwWaitEventsTimeout(app->wait_for_input_timeout);
+                 else
