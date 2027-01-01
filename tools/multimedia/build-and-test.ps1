@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $build = Join-Path $root "build/multimedia-windows"
 New-Item -ItemType Directory -Force -Path $build | Out-Null
-Start-Transcript -Path (Join-Path $PSScriptRoot "build-and-test.log") -Force
+Start-Transcript -Path (Join-Path $build "build-and-test.log") -Force
 function Run-Native {
     param([string]$Program, [string[]]$Arguments)
     & $Program @Arguments
@@ -50,7 +50,7 @@ try {
     if (!$ChuckExe) {
         $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
         if (Test-Path $vswhere) {
-            $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+            $msbuild = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64 -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
             if ($msbuild) {
                 Run-Native $msbuild @("$root/src/visual-studio/chuck.vcxproj","/p:Configuration=Release","/p:Platform=x64")
                 if (Test-Path $candidate) { $ChuckExe = $candidate }

@@ -30,6 +30,7 @@ chuck.vcxproj.user
 /report/
 
 # Local multimedia build and validation artifacts
+/build/development/
 /build/multimedia-windows/
 /build/multimedia-linux/
 /build/multimedia-smoke-state.json

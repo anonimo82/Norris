@@ -17,6 +17,9 @@ set `CHUGL_WEBGPU_LIBRARY` to an existing library file when configuring CMake.
 The Great Project includes its MidiFile sources. Compilers, platform SDKs and
 system libraries are build prerequisites.
 
+See the [development setup guide](tools/setup/README.md) for Windows, macOS
+and Debian-based Linux.
+
 ## The Great Project — ChucK Multimedia Extensions
 
 **The entire repository was created by ChatGPT, and I take no credit for it.**
