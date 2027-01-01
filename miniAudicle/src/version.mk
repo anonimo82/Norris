@@ -1,0 +1,3 @@
+
+PKG_VERSION?=1.5.6.0-dev
+VERSION?=1.5.6.0-dev

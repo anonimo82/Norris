@@ -1,0 +1,12 @@
+--- chuck_vm.cpp
++++ chuck_vm.cpp
+@@ -1615,1 +1615,3 @@
+-    notify_watchers( ckvm_shreds_watch_REMOVE, shred, m_shreds_watchers_remove );
++    extern void maDebugRemove( Chuck_VM_Shred * );
++    maDebugRemove( shred );
++    notify_watchers( ckvm_shreds_watch_REMOVE, shred, m_shreds_watchers_remove );
+@@ -2374,1 +2376,3 @@
+-        instr[pc]->execute( vm, this );
++        extern void maDebugBefore( const void *, Chuck_VM_Shred * );
++        maDebugBefore( instr[pc], this );
++        instr[pc]->execute( vm, this );

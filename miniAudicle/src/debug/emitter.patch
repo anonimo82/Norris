@@ -1,0 +1,40 @@
+--- chuck_emit.cpp
++++ chuck_emit.cpp
+@@ -377,1 +377,5 @@
++    {
+-        code->instr[i] = in->code[i];
++        code->instr[i] = in->code[i];
++        extern void maDebugInstruction( const void *, const char *, unsigned long long );
++        maDebugInstruction( code->instr[i], code->name.c_str(), i );
++    }
+@@ -522,1 +526,3 @@
+-    nextIndex = emit->next_index();
++    nextIndex = emit->next_index();
++    extern void maDebugScope( const void *, Chuck_Frame * );
++    maDebugScope( stmt, emit->code->frame );
+@@ -728,2 +734,9 @@
+             break;
++    }
++
++    if( ret && stmt->line && stmt->s_type != ae_stmt_code &&
++        stmt->s_type != ae_stmt_import && nextIndex < emit->next_index() )
++    {
++        extern void maDebugStatement( const void *, unsigned long long, const void * );
++        maDebugStatement( emit->code->code[nextIndex], stmt->line, stmt );
+     }
+@@ -5608,3 +5621,5 @@
+                 }
++                extern void maDebugVariable( Chuck_Local *, const char *, const void * );
++                maDebugVariable( local, type->name().c_str(), emit->code->code.back() );
+             }
+             else // static
+@@ -5855,1 +5870,3 @@
+-        value->offset = local->offset;
++        value->offset = local->offset;
++        extern void maDebugVariable( Chuck_Local *, const char *, const void * );
++        maDebugVariable( local, type->name().c_str(), NULL );
+@@ -6543,1 +6560,3 @@
+-        CK_SAFE_DELETE( local ); locals[i] = NULL;
++        extern void maDebugForget( Chuck_Local * );
++        maDebugForget( local );
++        CK_SAFE_DELETE( local ); locals[i] = NULL;
