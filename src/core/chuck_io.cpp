@@ -30,7 +30,6 @@
 // authors: Spencer Salazar (spencer@ccrma.stanford.edu)
 //    date: Summer 2012
 //-----------------------------------------------------------------------------
-#include "chuck_dl_import.h"
 #include "chuck_io.h"
 #include "chuck_errmsg.h"
 #include "chuck_instr.h"
@@ -103,7 +102,7 @@ static Chuck_String * g_newline = new Chuck_String();
 t_CKBOOL init_class_io( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     std::string doc = "Base class for other IO classes such as FileIO, StdOut and StdErr. Besides IO.newline(), it’s unlikely you need to use this class directly.";
 
     // log
@@ -314,7 +313,7 @@ error:
 t_CKBOOL init_class_fileio( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'FileIO'" );
@@ -529,7 +528,7 @@ error:
 t_CKBOOL init_class_chout( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'chout'" );
@@ -619,7 +618,7 @@ error:
 t_CKBOOL init_class_cherr( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'cherr'" );
@@ -717,7 +716,7 @@ static t_CKUINT MidiOut_offset_data = 0;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_Midi( Chuck_Env * env )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     std::string doc;
 
     // doc string
@@ -1006,7 +1005,7 @@ static t_CKUINT HidOut_offset_data = 0;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_HID( Chuck_Env * env )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     std::string doc;
 
     // doc string
@@ -1582,7 +1581,7 @@ static t_CKUINT MidiMsgIn_offset_data = 0;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_MidiRW( Chuck_Env * env )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // init base class
     if( !type_engine_import_class_begin( env, "MidiRW", "Object",
@@ -6912,7 +6911,7 @@ CK_DLL_MFUN( serialio_flush )
 t_CKBOOL init_class_serialio( Chuck_Env * env )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     std::string doc = "serial input/output. popularly used to communicate with systems like Arduino.";
 

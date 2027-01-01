@@ -31,7 +31,6 @@
 //         Rebecca Fiebrink (fiebrink@cs.princeton.edu)
 // date: Spring 2007
 //-----------------------------------------------------------------------------
-#include "chuck_dl_import.h"
 #include "uana_xform.h"
 #include "chuck_type.h"
 #include "chuck_vm.h"
@@ -150,32 +149,10 @@ CK_DLL_SFUN( Windowing_hann );
 CK_DLL_SFUN( Windowing_blackmanHarris );
 CK_DLL_SFUN( Windowing_rectangle );
 CK_DLL_SFUN( Windowing_triangle );
-struct Chuck_Windowing_Data
-{
-    Chuck_ArrayFloat * result;
-    t_CKINT capacity;
-    FLOAT_XFORM * samples;
-
-    Chuck_Windowing_Data( Chuck_Env * env )
-        : result(new Chuck_ArrayFloat()), capacity(16384),
-          samples(new FLOAT_XFORM[capacity])
-    {
-        initialize_object( result, env->ckt_array, NULL, env->vm() );
-        result->add_ref();
-    }
-
-    ~Chuck_Windowing_Data()
-    {
-        CK_SAFE_RELEASE( result );
-        CK_SAFE_DELETE_ARRAY( samples );
-    }
-};
-
-static void CK_DLL_CALL release_windowing( void * data )
-{
-    Chuck_Carrier * carrier = static_cast<Chuck_Carrier *>( data );
-    CK_SAFE_DELETE( carrier->windowing );
-}
+// static array
+static Chuck_ArrayFloat * Windowing_array = NULL;
+static FLOAT_XFORM * float_array = NULL;
+static t_CKINT float_array_size = 0;
 
 
 
@@ -187,7 +164,7 @@ static void CK_DLL_CALL release_windowing( void * data )
 DLL_QUERY xform_query( Chuck_DL_Query * QUERY )
 {
     Chuck_Env * env = QUERY->env();
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     std::string doc;
 
@@ -347,12 +324,14 @@ DLL_QUERY xform_query( Chuck_DL_Query * QUERY )
     // done
     QUERY->end_class( QUERY );
 
-    // Release the result while the VM's array type is still available.
-    if( !env->vm()->carrier()->windowing )
-    {
-        env->vm()->carrier()->windowing = new Chuck_Windowing_Data( env );
-        env->vm()->register_callback_on_shutdown( release_windowing, env->vm()->carrier() );
-    }
+    // initialize static data
+    Windowing_array = new Chuck_ArrayFloat();
+    initialize_object( Windowing_array, QUERY->env()->ckt_array, NULL, QUERY->env()->vm() );
+    // TODO: yes? reference count
+    Windowing_array->add_ref();
+    // set size
+    float_array_size = 16384;
+    float_array = new FLOAT_XFORM[float_array_size];
 
 
     //---------------------------------------------------------------------
@@ -1671,7 +1650,7 @@ CK_DLL_MFUN( IFFT_inverse )
 // name: prepare_window()
 // desc: ...
 //-----------------------------------------------------------------------------
-static t_CKBOOL prepare_window( Chuck_Windowing_Data & data, void * ARGS, Chuck_VM_Shred * SHRED, t_CKINT & size )
+static t_CKBOOL prepare_window( void * ARGS, Chuck_VM_Shred * SHRED, t_CKINT & size )
 {
     // get arg
     size = GET_NEXT_INT(ARGS);
@@ -1684,18 +1663,18 @@ static t_CKBOOL prepare_window( Chuck_Windowing_Data & data, void * ARGS, Chuck_
     }
 
     // resize the thing
-    if( size != data.result->size() )
-        data.result->set_size( size );
+    if( size != Windowing_array->size() )
+        Windowing_array->set_size( size );
     // sanity
-    if( size != data.result->size() )
+    if( size != Windowing_array->size() )
         goto out_of_memory;
     // resize if necessary
-    if( size > data.capacity )
+    if( size > float_array_size )
     {
-        data.capacity = size;
-        CK_SAFE_DELETE_ARRAY( data.samples );
-        data.samples = new FLOAT_XFORM[data.capacity];
-        if( !data.samples ) goto out_of_memory;
+        float_array_size = size;
+        CK_SAFE_DELETE_ARRAY( float_array );
+        float_array = new FLOAT_XFORM[float_array_size];
+        if( !float_array ) goto out_of_memory;
     }
 
     return TRUE;
@@ -1704,7 +1683,7 @@ out_of_memory:
     // we have a problem
     CK_FPRINTF_STDERR(
         "[chuck](Windowing): OutOfMemoryException (allocating FLOAT_XFORM[%ld])\n",
-        data.capacity );
+        float_array_size );
     goto done;
 
 done:
@@ -1727,17 +1706,16 @@ CK_DLL_SFUN( Windowing_hamming )
 {
     // prepare the thing
     t_CKINT size = 0;
-    Chuck_Windowing_Data & data = *VM->carrier()->windowing;
-    if( !prepare_window( data, ARGS, SHRED, size ) )
+    if( !prepare_window( ARGS, SHRED, size ) )
         return;
 
     // get the window
-    hamming( data.samples, size );
+    hamming( float_array, size );
     // copy it
     for( t_CKINT i = 0; i < size; i++ )
-        data.result->set( i, (t_CKFLOAT)data.samples[i] );
+        Windowing_array->set( i, (t_CKFLOAT)float_array[i] );
     // return
-    RETURN->v_object = data.result;
+    RETURN->v_object = Windowing_array;
 }
 
 
@@ -1749,17 +1727,16 @@ CK_DLL_SFUN( Windowing_hann )
 {
     // prepare the thing
     t_CKINT size = 0;
-    Chuck_Windowing_Data & data = *VM->carrier()->windowing;
-    if( !prepare_window( data, ARGS, SHRED, size ) )
+    if( !prepare_window( ARGS, SHRED, size ) )
         return;
 
     // get the window
-    hanning( data.samples, size );
+    hanning( float_array, size );
     // copy it
     for( t_CKINT i = 0; i < size; i++ )
-        data.result->set( i, (t_CKFLOAT)data.samples[i] );
+        Windowing_array->set( i, (t_CKFLOAT)float_array[i] );
     // return
-    RETURN->v_object = data.result;
+    RETURN->v_object = Windowing_array;
 }
 
 
@@ -1771,17 +1748,16 @@ CK_DLL_SFUN( Windowing_blackmanHarris )
 {
     // prepare the thing
     t_CKINT size = 0;
-    Chuck_Windowing_Data & data = *VM->carrier()->windowing;
-    if( !prepare_window( data, ARGS, SHRED, size ) )
+    if( !prepare_window( ARGS, SHRED, size ) )
         return;
 
     // get the window
-    blackman( data.samples, size );
+    blackman( float_array, size );
     // copy it
     for( t_CKINT i = 0; i < size; i++ )
-        data.result->set( i, (t_CKFLOAT)data.samples[i] );
+        Windowing_array->set( i, (t_CKFLOAT)float_array[i] );
     // return
-    RETURN->v_object = data.result;
+    RETURN->v_object = Windowing_array;
 }
 
 
@@ -1793,15 +1769,14 @@ CK_DLL_SFUN( Windowing_rectangle )
 {
     // prepare the thing
     t_CKINT size = 0;
-    Chuck_Windowing_Data & data = *VM->carrier()->windowing;
-    if( !prepare_window( data, ARGS, SHRED, size ) )
+    if( !prepare_window( ARGS, SHRED, size ) )
         return;
 
     // 1's
     for( t_CKINT i = 0; i < size; i++ )
-        data.result->set( i, 1 );
+        Windowing_array->set( i, 1 );
     // return
-    RETURN->v_object = data.result;
+    RETURN->v_object = Windowing_array;
 }
 
 
@@ -1813,17 +1788,16 @@ CK_DLL_SFUN( Windowing_triangle )
 {
     // prepare the thing
     t_CKINT size = 0;
-    Chuck_Windowing_Data & data = *VM->carrier()->windowing;
-    if( !prepare_window( data, ARGS, SHRED, size ) )
+    if( !prepare_window( ARGS, SHRED, size ) )
         return;
 
     // get the window
-    bartlett( data.samples, size );
+    bartlett( float_array, size );
     // copy it
     for( t_CKINT i = 0; i < size; i++ )
-        data.result->set( i, (t_CKFLOAT)data.samples[i] );
+        Windowing_array->set( i, (t_CKFLOAT)float_array[i] );
     // return
-    RETURN->v_object = data.result;
+    RETURN->v_object = Windowing_array;
 }
 
 

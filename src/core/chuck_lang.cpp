@@ -33,7 +33,6 @@
 //          Andrew Schran (aschran@princeton.edu)
 //    date: spring 2005
 //-----------------------------------------------------------------------------
-#include "chuck_dl_import.h"
 #include "chuck_lang.h"
 #include "chuck_type.h"
 #include "chuck_instr.h"
@@ -62,7 +61,7 @@ static t_CKUINT Object_offset_string = 0;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_object( Chuck_Env * env, Chuck_Type * type )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     Chuck_Value * value = NULL;
 
     // log
@@ -132,7 +131,7 @@ error:
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_ugen( Chuck_Env * env, Chuck_Type * type )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     EM_log( CK_LOG_HERALD, "class 'UGen'" );
 
@@ -240,7 +239,7 @@ static t_CKINT uana_offset_blob = 0;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_uana( Chuck_Env * env, Chuck_Type * type )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     EM_log( CK_LOG_HERALD, "class 'UAna'" );
 
@@ -329,7 +328,7 @@ static t_CKINT uanablob_offset_cvals = 0;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_blob( Chuck_Env * env, Chuck_Type * type )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     // Chuck_Value * value = NULL;
 
     // log
@@ -402,7 +401,7 @@ error:
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_event( Chuck_Env * env, Chuck_Type * type )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     Chuck_Value * value = NULL;
 
     // log
@@ -495,7 +494,7 @@ error:
 t_CKBOOL init_class_shred( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'Shred'" );
@@ -678,7 +677,7 @@ error:
 t_CKBOOL init_class_vec2( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'vec2' (primitive)" );
@@ -736,7 +735,7 @@ error:
 t_CKBOOL init_class_vec3( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'vec3' (primitive)" );
@@ -836,7 +835,7 @@ error:
 t_CKBOOL init_class_vec4( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'vec4' (primitive)" );
@@ -902,7 +901,7 @@ error:
 t_CKBOOL init_class_string( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'string'" );
@@ -1272,7 +1271,7 @@ error_post_class:
 t_CKBOOL init_class_array( Chuck_Env * env, Chuck_Type * type )
 {
     // init as base class
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'array'" );
@@ -1481,7 +1480,7 @@ const t_CKINT TYPE_ORIGIN_USER = 0x40;
 //-----------------------------------------------------------------------------
 t_CKBOOL init_class_type( Chuck_Env * env, Chuck_Type * type )
 {
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // log
     EM_log( CK_LOG_HERALD, "class 'Type'" );

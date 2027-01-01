@@ -30,7 +30,6 @@
 // author: Ge Wang (ge@ccrma.stanford.edu | gewang@cs.princeton.edu)
 // date: Spring 2004
 //-----------------------------------------------------------------------------
-#include "chuck_dl_import.h"
 #include "ulib_std.h"
 #include "util_buffers.h"
 #include "util_math.h"
@@ -363,7 +362,7 @@ DLL_QUERY libstd_query( Chuck_DL_Query * QUERY )
     // (NOTE: ck_srandom(time(NULL)) is invoked in ulib_math.cpp)
     // srand( (unsigned)time( NULL ) );
 
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
 #ifndef __DISABLE_KBHIT__
     // doc string

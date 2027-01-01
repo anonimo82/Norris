@@ -35,7 +35,6 @@
 // date: Spring 2004
 //       Summer 2005 - updated
 //-----------------------------------------------------------------------------
-#include "chuck_dl_import.h"
 #include "ugen_xxx.h"
 #include "chuck_type.h"
 #include "chuck_ugen.h"
@@ -133,7 +132,7 @@ DLL_QUERY xxx_query( Chuck_DL_Query * QUERY )
     // get the env
     Chuck_Env * env = QUERY->env();
 
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     std::string doc;
 
     // deprecate
@@ -1173,7 +1172,7 @@ static t_CKUINT LiSaMulti_offset_data = 0;
 DLL_QUERY lisa_query( Chuck_DL_Query * QUERY )
 {
     Chuck_Env * env = QUERY->env();
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
     std::string doc;
 
     //---------------------------------------------------------------------
