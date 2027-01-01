@@ -1,0 +1,9 @@
+[submodule "src/chuck"]
+	path = miniAudicle/src/chuck
+	url = https://github.com/anonimo82/chuck.git
+[submodule "src/chugins"]
+	path = miniAudicle/src/chugins
+	url = https://github.com/ccrma/chugins.git
+[submodule "src/chump"]
+	path = miniAudicle/src/chump
+	url = https://github.com/ccrma/chump.git

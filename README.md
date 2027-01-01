@@ -1,4 +1,20 @@
-# The Great Project — ChucK Multimedia Extensions
+# Norris
+
+Norris brings the source trees of [ChucK](src/), [The Great Project](tools/multimedia/),
+[miniAudicle](miniAudicle/), [ChuGUI](ChuGUI/) and [ChuGL](ChuGL/) into one repository.
+
+ChucK and The Great Project keep their existing paths. The ChuGUI directory
+contains the R1 design and proofs of concept. Each component retains its build
+instructions and license notices.
+
+miniAudicle currently builds against its original pinned ChucK revision. To
+prepare its existing build and packaging dependencies, run:
+
+```sh
+git submodule update --init -- miniAudicle/src/chuck miniAudicle/src/chugins miniAudicle/src/chump
+```
+
+## The Great Project — ChucK Multimedia Extensions
 
 **The entire repository was created by ChatGPT, and I take no credit for it.**
 

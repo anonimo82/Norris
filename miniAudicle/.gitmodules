@@ -1,9 +1,0 @@
-[submodule "src/chuck"]
-	path = src/chuck
-	url = https://github.com/anonimo82/chuck.git
-[submodule "src/chugins"]
-	path = src/chugins
-	url = https://github.com/ccrma/chugins.git
-[submodule "src/chump"]
-	path = src/chump
-	url = git@github.com:ccrma/chump.git
