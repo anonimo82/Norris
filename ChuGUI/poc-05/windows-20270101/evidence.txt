@@ -1,0 +1,82 @@
+## results.txt
+coordinator build 0
+coordinator run 0
+coordinator_v2 build 0
+coordinator_v2 run 0
+hook_mailbox build 0
+hook_mailbox run 0
+m02_frame build 0
+m02_frame run 0
+m02_tick build 0
+m02_tick run 0
+qt_loop build 0
+m04_qt_glfw build 0
+qt_loop run -1073741511
+m04_qt_glfw run -1073741511
+qt_loop ucrt 0
+m04_qt_glfw ucrt 0
+## qt_loop.ucrt.log
+PASS Qt widget visible
+PASS Qt queued click while peer frame not ready
+PASS peer advances without consuming frame
+PASS peer consumes one ready frame
+PASS frame consumed once
+PASS request Qt close
+PASS Qt deferred deletion
+PASS peer continues after Qt close
+PASS Qt reopened; stale token rejected
+PASS reopened Qt receives queued click
+PASS shutdown destroys Qt widget
+PASS shutdown exactly once
+PASS Qt widget visible
+PASS Qt queued click while peer frame not ready
+PASS peer advances without consuming frame
+PASS peer consumes one ready frame
+PASS frame consumed once
+PASS request peer close
+PASS Qt survives peer close
+PASS Qt receives queued click after peer close
+PASS shutdown destroys Qt widget
+PASS shutdown exactly once
+POC-05 QT MODEL PASS 22 checks; peer simulated
+## m04_qt_glfw.ucrt.log
+PASS GLFW initialized
+PASS GLFW window created
+PASS Qt widget visible
+PASS Qt click and GLFW resize without render frame
+PASS Qt continues after GLFW destruction
+PASS GLFW reopened
+PASS GLFW resize after Qt close
+M04 TOOLKIT PARTIAL PASS 7 checks
+## stage2-font.log
+Cousine-Regular 43912 bytes, equal=1
+Karla-Regular 16848 bytes, equal=1
+ProggyTiny 35656 bytes, equal=1
+ProggyClean 41208 bytes, equal=1
+exit 0
+## stage2-ui-check.log
+stage2-ui.ck:1:1: error: undefined variable 'UI'
+[1] UI.begin("unexpected UI", null, 0);
+    ^
+## stage2-probe2.log
+[chuck:2:SYSTEM]: chugin host API version: 10.2
+[chuck:2:SYSTEM]:  |  | [chugin] ChuGL.chug [OK] (API version: 10.2)
+[chuck:2:SYSTEM]:  | ChucK instance shutdown complete.
+## base-runtime-realtime.log
+[chuck:3:HERALD]:  |  | [chugin] ChuGL.chug [OK]
+[chuck:2:SYSTEM]:  |  | real-time audio: YES
+STAGE2_FRAME cousine-regular
+STAGE2_FRAME karla-regular
+STAGE2_FRAME proggy-tiny
+STAGE2_FRAME proggy-clean
+"STAGE2_DONE" :(string)
+[chuck:2:SYSTEM]:  | ChucK instance shutdown complete.
+## build-stage2-realtime.log
+[chuck:3:HERALD]:  |  | [chugin] ChuGL.chug [OK]
+[chuck:2:SYSTEM]:  |  | real-time audio: YES
+STAGE2_FRAME cousine-regular
+STAGE2_FRAME karla-regular
+STAGE2_FRAME proggy-tiny
+STAGE2_FRAME proggy-clean
+"STAGE2_DONE" :(string)
+[chuck:2:SYSTEM]:  | ChucK instance shutdown complete.
