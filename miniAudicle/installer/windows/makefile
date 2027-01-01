@@ -3,7 +3,7 @@ MINI_SRC_ROOT=../..
 CHUCK_SRC_ROOT=../../src/chuck/
 CHUMP_SRC_ROOT=../../src/chump/
 CHUGINS_SRC_ROOT=../../src/chugins
-CHUCK_EXAMPLES=../../src/chuck/examples
+CHUCK_EXAMPLES=../../../examples
 
 VERSION_MK=$(MINI_SRC_ROOT)/src/version.mk
 

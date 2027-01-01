@@ -164,7 +164,7 @@ LIBS += -lasound -lstdc++ -lm -lsndfile -ldl -lqscintilla2_qt6
 
 target.path = /usr/local/bin
 examples.path = /usr/local/share/doc/chuck/examples/
-examples.files = chuck/src/examples/*
+examples.files = ../../examples/*
 
 INSTALLS += target examples
 }

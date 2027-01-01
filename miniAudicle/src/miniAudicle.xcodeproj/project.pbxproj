@@ -731,7 +731,7 @@
 		09B66B521768AC6000A07ADF /* English */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = English; path = macosx/Resources/English.lproj/mAExportProgress.xib; sourceTree = "<group>"; };
 		09B66B541768AD5C00A07ADF /* mAExportProgressViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = mAExportProgressViewController.h; path = macosx/mAExportProgressViewController.h; sourceTree = "<group>"; };
 		09B66B551768AD5C00A07ADF /* mAExportProgressViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = mAExportProgressViewController.m; path = macosx/mAExportProgressViewController.m; sourceTree = "<group>"; };
-		09B66B5C1769A5CD00A07ADF /* examples */ = {isa = PBXFileReference; lastKnownFileType = folder; name = examples; path = chuck/examples; sourceTree = "<group>"; };
+		09B66B5C1769A5CD00A07ADF /* examples */ = {isa = PBXFileReference; lastKnownFileType = folder; name = examples; path = "../../examples"; sourceTree = "<group>"; };
 		09B66B5F1769A65B00A07ADF /* mAExampleBrowser.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = mAExampleBrowser.h; path = macosx/mAExampleBrowser.h; sourceTree = "<group>"; };
 		09B66B601769A65B00A07ADF /* mAExampleBrowser.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = mAExampleBrowser.mm; path = macosx/mAExampleBrowser.mm; sourceTree = "<group>"; };
 		09B66B611769A65B00A07ADF /* mAExampleBrowser.xib */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.xib; name = mAExampleBrowser.xib; path = macosx/Resources/English.lproj/mAExampleBrowser.xib; sourceTree = "<group>"; };

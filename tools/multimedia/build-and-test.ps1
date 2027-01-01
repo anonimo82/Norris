@@ -35,11 +35,7 @@ try {
     $env:MAGICK_HOME = Join-Path $MsysRoot "ucrt64"
     $config = Join-Path $MsysRoot "ucrt64/etc/ImageMagick-7"
     if (Test-Path $config) { $env:MAGICK_CONFIGURE_PATH = $config }
-    $midi = Join-Path $build "midifile"
-    if (!(Test-Path "$midi/include/MidiFile.h")) {
-        Run-Native "$MsysRoot/usr/bin/git.exe" @("clone","--depth","1","https://github.com/craigsapp/midifile.git",$midi)
-    }
-    Run-Native "$MsysRoot/usr/bin/git.exe" @("-C",$midi,"rev-parse","HEAD")
+    $midi = Join-Path $PSScriptRoot "vendor/midifile"
     Run-Native $CMakeExe @("-S",$PSScriptRoot,"-B","$build/native","-G","Ninja","-DCMAKE_CXX_COMPILER=$bin/g++.exe","-DCMAKE_MAKE_PROGRAM=$bin/ninja.exe","-DPKG_CONFIG_EXECUTABLE=$bin/pkg-config.exe","-DMIDIFILE_SOURCE_DIR=$midi","-DCMAKE_BUILD_TYPE=Release")
     Run-Native $CMakeExe @("--build","$build/native")
     Run-Native $CMakeExe @("--install","$build/native","--prefix","$build/install")

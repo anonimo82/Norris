@@ -6,7 +6,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 build="$root/build/multimedia-linux"
 jobs=${JOBS:-2}
-midi=${MIDIFILE_SOURCE_DIR:-"$HOME/chuck-deps/midifile"}
+midi=${MIDIFILE_SOURCE_DIR:-"$here/vendor/midifile"}
 prefix=${CHUCK_DEPS_PREFIX:-"$HOME/.local/chuck-deps"}
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -22,7 +22,7 @@ if [[ $(fc-match -f '%{family}' Sans) != 'Liberation Sans' ]]; then
 fi
 mkdir -p "$build"
 echo "Revision $(git -C "$root" rev-parse HEAD)"
-echo "midifile $(git -C "$midi" rev-parse HEAD)"
+echo "MidiFile sources: $(realpath "$midi")"
 cmake -S "$here" -B "$build/modules" -DMIDIFILE_SOURCE_DIR="$(realpath "$midi")"
 make -C "$root/src" -j"$jobs" linux-alsa
 cmake --build "$build/modules" --parallel "$jobs"

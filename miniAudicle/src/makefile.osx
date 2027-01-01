@@ -214,7 +214,7 @@ OBJCXXOBJS=$(OBJCXXSRCS:.mm=.o)
 OBJS=$(COBJS) $(CXXOBJS) $(OBJCOBJS) $(OBJCXXOBJS)
 
 # example files
-CK_EXAMPLES_DIR=chuck/examples
+CK_EXAMPLES_DIR=../../examples
 CK_EXAMPLES=$(shell find $(CK_EXAMPLES_DIR) -type f -not -name \\\.* -exec echo -n {} '' \;)
 CK_EXAMPLES_IN_BUNDLE=$(patsubst $(CK_EXAMPLES_DIR)/%,$(BIN_DIR)/miniAudicle.app/Contents/Resources/examples/%,$(CK_EXAMPLES))
 

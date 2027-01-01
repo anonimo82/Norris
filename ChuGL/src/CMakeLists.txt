@@ -1,5 +1,3 @@
-include(FetchContent)
-
 # cmake minimum version
 cmake_minimum_required(VERSION 3.16)
 
@@ -277,35 +275,36 @@ target_include_directories(chugl_shared_properties
 
 # vendor dependencies ==========================================================
 
-# host our own distribution of WebGPU on CCRMA
-# switching to static library instead of dynami b/c
-# chuck cannot find build/Debug/webgpu_native.dll.
-# throws Error [126]: The specified module could not be found.
-# i.e. ChuGL DLL needs wgpu DLL which cannot be not found.
-# will need to fix this to implement ChuGLins
-FetchContent_Declare(
-  webgpu
-  GIT_REPOSITORY https://github.com/ccrma/webgpu-distribution/
-  GIT_TAG        wgpu-static-22.1.0.5
-)
-FetchContent_MakeAvailable(webgpu)
 set(CHUGL_WEBGPU_LIBRARY "" CACHE FILEPATH "Path to a toolchain-compatible wgpu-native static library")
-if(CHUGL_WEBGPU_LIBRARY)
-    if(NOT EXISTS "${CHUGL_WEBGPU_LIBRARY}")
-        message(FATAL_ERROR "wgpu-native library not found: ${CHUGL_WEBGPU_LIBRARY}")
+set(webgpu_headers "${CMAKE_CURRENT_SOURCE_DIR}/vendor/webgpu/include")
+if(EMSCRIPTEN)
+    add_library(webgpu INTERFACE)
+    target_compile_definitions(webgpu INTERFACE WEBGPU_BACKEND_EMSCRIPTEN)
+    target_link_options(webgpu INTERFACE -sUSE_WEBGPU)
+else()
+    if(CHUGL_WEBGPU_LIBRARY)
+        set(webgpu_library "${CHUGL_WEBGPU_LIBRARY}")
+    else()
+        find_library(webgpu_library NAMES wgpu_native)
     endif()
+    if(NOT EXISTS "${webgpu_library}")
+        message(FATAL_ERROR "Install wgpu-native 22.1.0.5 or set CHUGL_WEBGPU_LIBRARY to its static library.")
+    endif()
+    add_library(webgpu STATIC IMPORTED GLOBAL)
     set_target_properties(webgpu PROPERTIES
-        IMPORTED_LOCATION "${CHUGL_WEBGPU_LIBRARY}"
-        IMPORTED_IMPLIB "${CHUGL_WEBGPU_LIBRARY}"
+        IMPORTED_LOCATION "${webgpu_library}"
+        IMPORTED_IMPLIB "${webgpu_library}"
     )
+    target_compile_definitions(webgpu INTERFACE WEBGPU_BACKEND_WGPU)
+    if(WIN32)
+        target_link_libraries(webgpu INTERFACE d3dcompiler ws2_32 wsock32 bcrypt userenv ntdll opengl32)
+    elseif(APPLE)
+        target_link_libraries(webgpu INTERFACE "-framework Metal" "-framework QuartzCore" "-framework MetalKit")
+    endif()
 endif()
+target_include_directories(webgpu INTERFACE "${webgpu_headers}")
 
-FetchContent_Declare(
-  box2d
-  GIT_REPOSITORY https://github.com/erincatto/box2d/
-  GIT_TAG        v3.1.1
-)
-FetchContent_MakeAvailable(box2d)
+add_subdirectory(vendor/box2d)
 
 if (NOT EMSCRIPTEN)
     add_subdirectory(vendor/glfw)

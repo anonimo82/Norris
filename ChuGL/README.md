@@ -27,42 +27,19 @@ ___
 To install ChuGL as a pre-built chugin (ChuGL.chug), visit the [ChuGL homepage](https://chuck.stanford.edu/chugl/) for download and installation instructions.
 
 ## Building ChuGL
-To build the latest ChuGL from source, clone the `chugl` repo from github:
-```
-git clone https://github.com/ccrma/chugl.git
-```
-Compatibility note: ChuGL requires ChucK 1.5.1.5 or higher. See the <a href="https://github.com/ccrma/chuck/">chuck</a> repo for more details regarding building ChucK.
+Build the ChuGL source included in Norris. Install the GLFW development
+dependencies and a toolchain-compatible wgpu-native 22.1.0.5 library. On Linux,
+the following commands configure an X11 build from the Norris root:
 
-### macOS
-navigate to the `chugl/src` directory, and run `make mac`:
+```sh
+cmake -S ChuGL/src -B build/chugl -DGLFW_BUILD_WAYLAND=OFF
+cmake --build build/chugl --config Release
 ```
-cd chugl/src
-make mac
-```
-This should build a `ChuGL.chug` executable in `build-release`, which is also copied to the `chugl/src` directory. This file can be installed/used as any other chugin (e.g., install ChuGL.chug by copying it into `~/.chuck/lib`.)
 
-### Windows
-To build chuck using Visual Studio (2019 or later recommended), navigate to `chugl\src\`, and run `make build-release`:
-```
-cd chugl/src
-make build-release
-```
-This creates a CMake compatible `build-release` directory with Visual Studio project files. Navigate into this directory and open `ChuGL.sln`. Building this project should create `ChuGL.chug`. This file can be installed/used as any other chugin (e.g., install ChuGL.chug by copying it into `C:\Users\<usename>\Documents\ChucK\chugins\`.)
-
-### Linux
-navigate to the `chugl/src` directory, and run `make linux`:
-```
-cd chugl/src
-make linux
-```
-This should build a `ChuGL.chug` executable in `build-release`, which is also copied to the `chugl/src` directory. This file can be installed/used as any other chugin (e.g., install ChuGL.chug by copying it into `~/.chuck/lib`.)
-
-If you are on a linux system, make sure to install the dependencies that GLFW require. By default, it tries to build for both X11 and Wayland so you need both sets of dependencies. If you only want to use/install one of them, turn either GLFW_BUILD_X11 or GLFW_BUILD_WAYLAND off when calling cmake, e.g.:
-
-```shell
-# Build with only X11 support
-cmake -B build -DGLFW_BUILD_WAYLAND=OFF
-```
+On Windows and macOS, omit the GLFW Wayland option and use the generator for
+your toolchain. Pass `-DCHUGL_WEBGPU_LIBRARY=/path/to/library` if CMake needs the
+location of the installed library. The resulting `ChuGL.chug` can be loaded by
+the ChucK executable built from this repository.
 
 ## Running ChuGL
 
