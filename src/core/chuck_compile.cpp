@@ -308,10 +308,6 @@ t_CKBOOL Chuck_Compiler::importChugin( const string & path,
     // if create namespace
     if( createNamespace )
     {
-        // The registry keeps a successful chugin even if the importing source
-        // fails later. Commit its global types before checking that source.
-        if( ret ) env()->global()->commit();
-
         // unload the context
         type_engine_unload_context( this->carrier()->env );
     }
@@ -1248,21 +1244,26 @@ error:
 t_CKBOOL load_module( Chuck_Compiler * compiler, Chuck_Env * env, f_ck_query query,
                       const char * name, const char * nspc )
 {
-    // Built-in queries register their contents synchronously. The wrapper
-    // has no dynamic library handle and owns the temporary query metadata.
-    Chuck_DLL dll( compiler->carrier(), name );
-    t_CKBOOL query_failed = !(dll.load( query ) && dll.query());
+    Chuck_DLL * dll = NULL;
+    t_CKBOOL query_failed = FALSE;
+
+    // create a DLL as a module (here DLL is not actually dynamically loaded
+    // from disk, but rather is a construct that contains a query function
+    dll = new Chuck_DLL( compiler->carrier(), name );
+    // (fixed: 1.3.0.0) query_failed now catches either failure of load or query
+    query_failed = !(dll->load( query ) && dll->query());
     // check and add contents to type system
-    if( query_failed || !type_engine_add_dll( env, &dll, nspc ) )
+    if( query_failed || !type_engine_add_dll( env, dll, nspc ) )
     {
         // print error
         EM_error2( 0, "internal error loading module '%s.%s'...", nspc, name );
         // print error if it came from DLL query
-        if( query_failed ) { EM_error2( 0, "...(reason: %s)", dll.last_error() ); }
+        if( query_failed ) { EM_error2( 0, "...(reason: %s)", dll->last_error() ); }
         // done
         return FALSE;
     }
 
+    // TODO: SAFE_DELETE( dll ) -- possibly in both error and success cases?
     return TRUE;
 }
 

@@ -142,8 +142,7 @@ bool XThread::wait( long milliseconds, bool cancel )
     // cancel the thread?
     if( cancel ) pthread_cancel( thread );
     // wait for the thread to terminate
-    result = pthread_join( thread, NULL ) == 0;
-    if( result ) thread = 0;
+    pthread_join( thread, NULL );
 #elif defined(__PLATFORM_WINDOWS__)
     DWORD timeout, retval;
     if( milliseconds < 0 ) timeout = INFINITE;
@@ -317,7 +316,7 @@ XWriteThread::~XWriteThread()
 
 //-----------------------------------------------------------------------------
 // name: shutdown()
-// desc: stop the writer before releasing its buffers
+// desc: close down writer thread and delete in background
 //-----------------------------------------------------------------------------
 void XWriteThread::shutdown()
 {
@@ -326,17 +325,15 @@ void XWriteThread::shutdown()
     msg.operation = Message::SHUTDOWN;
     m_msg_buffer->put( msg );
 
-#ifndef __ANDROID__
-    // Keep the thread handle alive through the join. The worker must not
-    // destroy the object containing the handle while shutdown is waiting.
+    // smart log push
     SmartPushLog logPush;
-    const t_CKUINT id = m_thread.getID();
-    EM_log( CK_LOG_FINER, "waiting on write thread [0x%x]...", id );
-    if( !m_thread.wait( -1, false ) ) return;
-    EM_log( CK_LOG_FINER, "done waiting for thread [0x%x]", id );
-    if( o_defaultWriteThread == this ) o_defaultWriteThread = NULL;
-    delete this;
-#endif
+
+    // log
+    EM_log( CK_LOG_FINER, "waiting on write thread [0x%x]...", m_thread.getID() );
+    // wait on the thread
+    m_thread.wait( -1, false );
+    // log
+    EM_log( CK_LOG_FINER, "done waiting for thread [0x%x]", m_thread.getID() );
 }
 
 
@@ -501,10 +498,8 @@ unsigned XWriteThread::write_cb(void * _thiss)
         ck_usleep(1000);
     }
 
-#ifdef __ANDROID__
-    // XThread::wait is unavailable on Android.
     delete _this;
-#endif
+    _thiss = _this = NULL;
 
     return 0;
 }

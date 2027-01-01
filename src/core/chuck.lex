@@ -389,7 +389,7 @@ global                  { adjust(); return GLOBAL; }
 "--<"                   { adjust(); return UNGRUCK_RIGHT; }
 ">--"                   { adjust(); return UNGRUCK_LEFT; }
 
-[A-Za-z_][A-Za-z0-9_]*  { adjust(); yylval.sval=S_name(insert_symbol(yytext)); return ID; }
+[A-Za-z_][A-Za-z0-9_]*  { adjust(); yylval.sval=alloc_str(yytext); return ID; }
 
 [0-9]+{IS}?             { adjust(); yylval.ival=atoi(yytext); return INT_VAL; }
 0[cC][0-7]+{IS}?        { adjust(); yylval.ival=atoi(yytext); return INT_VAL; }

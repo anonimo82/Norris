@@ -279,19 +279,15 @@ t_CKBOOL ck_listen( ck_socket sock, int backlog )
 //-----------------------------------------------------------------------------
 ck_socket ck_accept( ck_socket sock )
 {
-    struct ck_socket_ pending = { 0 };
     ck_socket client;
     int nd = 1;
-
+    
     if( sock->prot != SOCK_STREAM ) return NULL;
-    // The listener thread may be cancelled while blocked in accept().
-    // Allocate the client wrapper only after a connection arrives.
-    pending.len = sizeof( pending.sock_in );
-    pending.sock = accept( sock->sock, (struct sockaddr *)&pending.sock_in,
-        &pending.len );
-    if( pending.sock <= 0 ) return NULL;
     client = (ck_socket)checked_malloc( sizeof( struct ck_socket_ ) );
-    *client = pending;
+    client->len = sizeof( client->sock_in );
+    client->sock = accept( sock->sock, (struct sockaddr *)&client->sock_in,
+        &client->len );
+    if( client->sock <= 0 ) goto error;
     client->prot = SOCK_STREAM;
     setsockopt( client->sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd) );
 
@@ -300,6 +296,10 @@ ck_socket ck_accept( ck_socket sock )
 #endif
     
     return client;
+
+error:
+    free( client );
+    return NULL;
 }
 
 

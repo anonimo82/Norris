@@ -49,7 +49,6 @@
 
 // on windows, the above must remain above these includes, else winsock errors
 #include "ulib_opsc.h"
-#include "chuck_dl_import.h"
 #include "chuck_compile.h"
 #include "chuck_instr.h"
 #include "chuck_type.h"
@@ -1800,7 +1799,7 @@ DLL_QUERY opensoundcontrol_query( Chuck_DL_Query * query )
 
     // get the env
     Chuck_Env * env = query->env();
-    Chuck_DL_ImportFunc func;
+    Chuck_DL_Func * func = NULL;
 
     // init base class
     if( !type_engine_import_class_begin( env, "OscSend", "Object",

@@ -110,12 +110,7 @@ public:
     void pop()
     {
         assert( scope.size() != 0 );
-        // The context keeps its own reference to temporary values.
-        if( scope.size() > 1 )
-        {
-            for( auto & entry : *scope.back() )
-                CK_SAFE_RELEASE( entry.second );
-        }
+        // TODO: release contents of scope.back()
         delete scope.back(); scope.pop_back();
     }
 
@@ -431,7 +426,7 @@ public:
 public:
     // constructor
     Chuck_Context () {
-        parse_tree = NULL; stmt_doc = NULL;  nspc = new Chuck_Namespace; CK_SAFE_ADD_REF(nspc);
+        parse_tree = NULL; stmt_doc = NULL;  nspc = new Chuck_Namespace;
                       has_error = FALSE; progress = P_NONE; }
     // destructor
     virtual ~Chuck_Context();
@@ -475,8 +470,6 @@ public:
     t_CKBOOL unaryPostOverloadable( ae_Operator op );
 
 public:
-    // release all entries before environment teardown
-    void clear();
     // push registry stack; mark all unmarked overloads with current ID
     // returns pushID associated with this push
     t_CKUINT push();
