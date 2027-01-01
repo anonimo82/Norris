@@ -1,0 +1,13 @@
+--- chuck_instr.cpp
++++ chuck_instr.cpp
+@@ -5424,1 +5424,3 @@
+-    shred->next_pc = 0;
++    extern void maDebugCall( Chuck_VM_Shred *, const char * );
++    maDebugCall( shred, func->name.c_str() );
++    shred->next_pc = 0;
+@@ -5999,3 +6001,5 @@
+     // set the shred
++    extern void maDebugReturn( Chuck_VM_Shred * );
++    maDebugReturn( shred );
+     shred->code = func;
+     shred->instr = func->instr;

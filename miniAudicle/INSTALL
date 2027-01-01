@@ -1,0 +1,27 @@
+Installing miniAudicle/ChucK
+---
+To install the latest release, visit:
+    https://chuck.stanford.edu/release/
+
+(macOS and Windows), the installer will install two separate programs:
+    miniAudicle (GUI-based IDE for ChucK)
+    chuck (command line ChucK)
+
+(Linux) build from source:
+    https://github.com/ccrma/miniAudicle
+
+
+Building miniAudicle
+---
+Visit the miniAudicle source repository (or see README.md) for
+instructions on building miniAudicle from source:
+    https://github.com/ccrma/miniAudicle
+
+
+Got questions?
+---
+Join us on any of the ChucK Community channels:
+    https://chuck.stanford.edu/community/
+
+Join the ChucK Community Discord:
+    https://discord.gg/ENr3nurrx8

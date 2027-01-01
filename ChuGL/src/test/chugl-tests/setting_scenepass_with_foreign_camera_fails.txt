@@ -1,0 +1,1 @@
+[ChuGL]: [33mWARN [0mScenePass.scene(GScene, GCamera) failed: camera does not belong to scene. suggestion: connect with `camera --> scene;`

@@ -1,4 +1,23 @@
-# The Great Project — ChucK Multimedia Extensions
+# Norris
+
+Norris brings the source trees of [ChucK](src/), [The Great Project](tools/multimedia/),
+[miniAudicle](miniAudicle/), [ChuGUI](ChuGUI/) and [ChuGL](ChuGL/) into one repository.
+
+ChucK and The Great Project keep their existing paths. The ChuGUI directory
+contains the R1 design and proofs of concept. Each component retains its build
+instructions and license notices.
+
+The five components are tracked directly in the repository. miniAudicle
+currently uses a compatibility snapshot of ChucK's source at `df8886d5`,
+stored in `miniAudicle/src/chuck`.
+
+ChuGL uses the included Box2D 3.1.1 sources and WebGPU headers. For native
+builds, install the wgpu-native 22.1.0.5 library for the selected toolchain or
+set `CHUGL_WEBGPU_LIBRARY` to an existing library file when configuring CMake.
+The Great Project includes its MidiFile sources. Compilers, platform SDKs and
+system libraries are build prerequisites.
+
+## The Great Project — ChucK Multimedia Extensions
 
 **The entire repository was created by ChatGPT, and I take no credit for it.**
 
@@ -140,12 +159,7 @@ Examples require the relevant Chugins to be built, installed and discoverable by
 
 ## Getting started
 
-Clone this fork rather than the upstream repository to obtain the multimedia extensions:
-
-```sh
-git clone https://github.com/anonimo82/chuck.git
-cd chuck
-```
+Run the following build instructions from the Norris repository root.
 
 A compatible ChucK host is required. Official ChucK distributions are available from the [release page](https://chuck.stanford.edu/release/). Installing official ChucK alone does not install this fork's multimedia Chugins.
 
@@ -184,11 +198,10 @@ On Linux, follow the [ALSA build and test guide](tools/multimedia/LINUX-TEST.md)
 tools/multimedia/build-and-test-linux.sh --mode Full
 ```
 
-The repository also provides a unified CMake build for native multimedia modules on Linux and macOS. Install the required development libraries and obtain a checkout of [midifile](https://github.com/craigsapp/midifile).
+The repository also provides a unified CMake build for native multimedia modules on Linux and macOS. Install the required development libraries. MidiFile is included in Norris.
 
 ```sh
-cmake -S tools/multimedia -B build/multimedia \
-  -DMIDIFILE_SOURCE_DIR=/absolute/path/to/midifile
+cmake -S tools/multimedia -B build/multimedia
 cmake --build build/multimedia
 cmake --install build/multimedia --prefix build/multimedia-install
 ```

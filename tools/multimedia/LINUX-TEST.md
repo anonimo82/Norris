@@ -18,38 +18,13 @@ sudo apt install build-essential git cmake pkg-config flex bison python3 ffmpeg 
   libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libpng-dev \
   libjpeg-dev libwebp-dev libxml2-dev libminizip-dev zlib1g-dev libsqlite3-dev \
   libopenexr-dev libosmesa6-dev libgl-dev libx11-dev fontconfig fonts-liberation
-mkdir -p "$HOME/chuck-deps"
-git clone https://github.com/craigsapp/midifile.git "$HOME/chuck-deps/midifile"
-git -C "$HOME/chuck-deps/midifile" checkout 138dbf0084ed0723b920b0c949f0e3ce7fcb73c4
 ```
 
-Set `MIDIFILE_SOURCE_DIR` to reuse another checkout. The build compiles its
-sources directly. Set `CHUCK_DEPS_PREFIX` to use a private installation
-prefix other than `$HOME/.local/chuck-deps`. The script searches its
-`lib/pkgconfig` and `lib` directories.
-
-If `pkg-config --atleast-version=2.13 libxml-2.0` fails, build libxml2 locally.
-Manifold 3.4 or newer enables optional solid Boolean operations. These commands
-reproduce the private libraries used during validation.
-
-```bash
-prefix="${CHUCK_DEPS_PREFIX:-$HOME/.local/chuck-deps}"
-deps="$HOME/chuck-deps"
-git clone --depth 1 --branch v2.14.6 https://gitlab.gnome.org/GNOME/libxml2.git "$deps/libxml2"
-cmake -S "$deps/libxml2" -B "$deps/libxml2-build" -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
-  -DLIBXML2_WITH_PYTHON=OFF -DLIBXML2_WITH_TESTS=OFF
-cmake --build "$deps/libxml2-build" -j2
-cmake --install "$deps/libxml2-build"
-
-git clone --depth 1 --branch v3.4.0 https://github.com/elalish/manifold.git "$deps/manifold"
-cmake -S "$deps/manifold" -B "$deps/manifold-build" -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
-  -DMANIFOLD_TEST=OFF -DMANIFOLD_PYBIND=OFF -DMANIFOLD_CROSS_SECTION=OFF \
-  -DBUILD_SHARED_LIBS=ON
-cmake --build "$deps/manifold-build" -j2
-cmake --install "$deps/manifold-build"
-```
+MidiFile is included. Install libxml2 2.13 or newer for the native modules.
+Manifold 3.4 or newer enables optional solid Boolean operations. Set
+`CHUCK_DEPS_PREFIX` to use a private installation prefix other than
+`$HOME/.local/chuck-deps`. The script searches its `lib/pkgconfig` and `lib`
+directories.
 
 ## Run the suites
 
@@ -79,20 +54,17 @@ src/chuck --silent --chugin-probe
 
 ## Optional ChuGL model checks
 
-Use a dedicated checkout with the [repository patches](model/chugl-backend/README.md).
-The first CMake configuration fetches WebGPU and Box2D. The Linux build uses
-X11. Install a Vulkan driver appropriate for your system.
+Use the ChuGL source inside Norris. The Linux smoke build uses X11. Install
+the GLFW development dependencies, a Vulkan driver and wgpu-native 22.1.0.5:
 
 ```bash
 sudo apt install libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libv4l-dev
-export CHUGL_SOURCE_DIR="$HOME/chuck-deps/chugl"
-git clone https://github.com/ccrma/chugl.git "$CHUGL_SOURCE_DIR"
-git -C "$CHUGL_SOURCE_DIR" checkout 9e5eceda4786520ff79f80482ecb1b53c4ae1702
-git -C "$CHUGL_SOURCE_DIR" am "$PWD"/tools/multimedia/model/chugl-backend/*.patch
-tools/multimedia/build-and-test-linux.sh --mode Full
+CHUGL_SOURCE_DIR="$PWD/ChuGL" tools/multimedia/build-and-test-linux.sh --mode Full
 ```
 
-Alternatively, leave `CHUGL_SOURCE_DIR` unset and export `CHUGL_CHUGIN_DIR`
-pointing to the directory containing a compatible `ChuGL.chug`. The model
+If wgpu-native is installed outside CMake's library search paths, configure
+ChuGL separately with `-DCHUGL_WEBGPU_LIBRARY=/path/to/library` as shown in the
+[ChuGL build instructions](../../ChuGL/README.md). Export `CHUGL_CHUGIN_DIR`
+pointing to the directory containing the resulting `ChuGL.chug`. The model
 groups report each extra probe separately. A failed probe fails the suite.
 The native summary excludes those extra checks.
